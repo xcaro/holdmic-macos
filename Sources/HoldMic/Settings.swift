@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ServiceManagement
 import SwiftUI
 import HoldMicCore
 import HoldMicMac
@@ -100,6 +101,10 @@ private struct SettingsView: View {
 
                 Section("Feedback") {
                     Toggle("Show microphone status on screen", isOn: $model.showHUD)
+                }
+
+                Section("Startup") {
+                    LoginItemSetting()
                 }
 
                 Section("Global shortcut") {
@@ -204,6 +209,35 @@ private struct SettingsView: View {
                 if !CharacterSet.controlCharacters.contains(first) { return chars.uppercased() }
             }
             return "Key \(event.keyCode)"
+        }
+    }
+}
+
+private struct LoginItemSetting: View {
+    @State private var login = LoginItem()
+    @Environment(\.controlActiveState) private var activity
+
+    var body: some View {
+        Toggle("Launch at Login", isOn: Binding(
+            get: { login.registered },
+            set: { login.setRegistered($0) }))
+            .disabled(login.status == .notFound)
+            .onAppear { login.refresh() }
+            .onChange(of: activity) { _, value in
+                if value != .inactive { login.refresh() }
+            }
+        if login.status == .requiresApproval {
+            HStack {
+                Text("Waiting for approval in System Settings.").foregroundStyle(.secondary)
+                Spacer()
+                Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+            }
+        } else if login.status == .notFound {
+            Text("Open the signed HoldMic.app bundle to configure login.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        if let message = login.errorMessage {
+            Text(message).font(.callout).foregroundStyle(.orange)
         }
     }
 }
