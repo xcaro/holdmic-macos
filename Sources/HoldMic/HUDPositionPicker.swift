@@ -3,59 +3,50 @@ import HoldMicMac
 
 struct HUDPositionPicker: View {
     @Binding var layout: HUDLayout
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var alignment: Alignment {
-        let x: HorizontalAlignment
-        switch layout.horizontal {
-        case .left: x = .leading
-        case .center: x = .center
-        case .right: x = .trailing
-        }
-        return Alignment(horizontal: x, vertical: layout.vertical == .top ? .top : .bottom)
-    }
 
     var body: some View {
-        HStack(spacing: 18) {
-            RoundedRectangle(cornerRadius: 7)
-                .fill(LinearGradient(colors: [Color(red: 0.32, green: 0.32, blue: 0.58),
-                                              Color(red: 0.72, green: 0.47, blue: 0.62),
-                                              Color(red: 0.16, green: 0.16, blue: 0.35)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 100, height: 62)
-                .overlay(alignment: alignment) {
-                    Capsule().fill(.white)
-                        .frame(width: 24, height: 8)
-                        .shadow(color: .black.opacity(0.36), radius: 2, y: 1)
-                        .padding(7)
-                }
-                .environment(\.layoutDirection, .leftToRight)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: layout)
-                .accessibilityHidden(true)
-
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+        Grid(horizontalSpacing: 2, verticalSpacing: 2) {
+            ForEach(HUDLayout.Vertical.allCases, id: \.self) { vertical in
                 GridRow {
-                    Text("Vertical")
-                    Picker("Vertical", selection: $layout.vertical) {
-                        ForEach(HUDLayout.Vertical.allCases, id: \.self) { edge in
-                            Text(edge.rawValue.capitalized).tag(edge)
-                        }
+                    ForEach(HUDLayout.Horizontal.allCases, id: \.self) { horizontal in
+                        positionButton(HUDLayout(vertical: vertical, horizontal: horizontal))
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                GridRow {
-                    Text("Horizontal")
-                    Picker("Horizontal", selection: $layout.horizontal) {
-                        ForEach(HUDLayout.Horizontal.allCases, id: \.self) { edge in
-                            Text(edge.rawValue.capitalized).tag(edge)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
         }
-        .padding(.vertical, 4)
+        .padding(3)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(.quaternary)
+                .allowsHitTesting(false)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("HUD position")
+    }
+
+    private func positionButton(_ position: HUDLayout) -> some View {
+        let selected = layout == position
+        return Button {
+            layout = position
+        } label: {
+            Image(systemName: selected ? "circle.inset.filled" : "circle.fill")
+                .font(.system(size: selected ? 11 : 5, weight: .semibold))
+                .foregroundStyle(selected ? Color.accentColor : .secondary)
+                .frame(width: 27, height: 20)
+                .background(.background.opacity(selected ? 0.8 : 0), in: RoundedRectangle(cornerRadius: 4))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(position.positionName)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(position.positionName)
+    }
+}
+
+extension HUDLayout {
+    var positionName: String {
+        "\(vertical.rawValue.capitalized) \(horizontal.rawValue)"
     }
 }

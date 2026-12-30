@@ -33,10 +33,12 @@ open dist/HoldMic.app
 
 ## Using HoldMic
 
-1. **Select your microphones.** In the HoldMic menu or **Settings… → Microphones to control**, select one or more mics. They share a shortcut and mode. Adding a mic while **Live** sends a mute request to the whole group. Deselecting a mic restores its original mute and volume settings, even if it was the last one selected. Unplugged mics stay checked and show **Disconnected**. Reconnect a mic to resume control in the current mode, or deselect it to stop controlling it. HoldMic never switches to another mic automatically.
-2. **Grant Input Monitoring access.** In **Settings… → Input Monitoring**, click **Request Access**. Turn on HoldMic in **System Settings → Privacy & Security → Input Monitoring**. Quit and reopen HoldMic if macOS asks. If access is already on but you see **Limited access** or **Shortcut unavailable** after a rebuild, quit HoldMic, remove its old entry from Input Monitoring, add the current `dist/HoldMic.app`, enable it, and reopen the app. HoldMic does not need to open a microphone recording stream.
-3. **Choose a shortcut.** For **F5**, go to **Settings… → Global shortcut → F keys → F5**. You can also select **Right Option** or **Fn / Globe**, or click **Record…** to capture a single key or a key combination. Press Esc to cancel recording. If your keyboard uses the function row for system actions, hold Fn to send the F key. HoldMic leaves your macOS function key settings unchanged.
-4. **Choose a mode.** HoldMic requests mute when you enable it or change modes. Use **Go Live** to keep the mics open without holding a key.
+The first time you open Settings after launch, HoldMic shows **Controls** if you have selected mics and **Microphones** otherwise. Click the microphone status at the top of any tab to open **Microphones**.
+
+1. **Select your microphones.** In the HoldMic menu or **Settings… → Microphones**, select one or more mics. They share a shortcut and mode. Adding a mic while **Live** sends a mute request to the whole group. Deselecting a mic restores its original mute and volume settings, even if it was the last one selected. Unplugged mics stay checked and show **Disconnected**. Reconnect a mic to resume control in the current mode, or deselect it to stop controlling it. HoldMic never switches to another mic automatically.
+2. **Grant Input Monitoring access.** Choose **Enable Input Monitoring…** from the HoldMic menu, or click **Request Access** under **Settings… → Controls → Input Monitoring**. Turn on HoldMic in **System Settings → Privacy & Security → Input Monitoring**. Quit and reopen HoldMic if macOS asks. If access is already on but you see **Limited access** or **Shortcut unavailable** after a rebuild, quit HoldMic, remove its old entry from Input Monitoring, add the current `dist/HoldMic.app`, enable it, and reopen the app. HoldMic does not need to open a microphone recording stream.
+3. **Choose a shortcut.** For **F5**, go to **Settings… → Controls → Global shortcut → F keys → F5**. You can also select **Right Option** or **Fn / Globe**, or click **Record…** to capture a single key or a key combination. Press Esc to cancel recording. If your keyboard uses the function row for system actions, hold Fn to send the F key. HoldMic leaves your macOS function key settings unchanged.
+4. **Choose a mode.** Go to **Settings… → Controls → Mode**. HoldMic requests mute when you enable it or change modes. Use **Go Live** to keep the mics open without holding a key.
    - **Push to Talk** opens the mics while you hold the key and mutes them after a configurable delay of 0–2 seconds when you release it.
    - **Push to Mute** starts muted. Press and release once to go live. Then hold to mute and release to go live again.
    - **Toggle** switches between live and muted once per press.
@@ -44,7 +46,7 @@ open dist/HoldMic.app
 
 ### Dual mute
 
-When you block a mic, HoldMic tries to activate the device's mute control and set its gain to zero. To use both methods for ordinary muting, turn on **Use dual mute every time** under each selected mic in Settings.
+When you block a mic, HoldMic tries to activate the device's mute control and set its gain to zero. To use both methods for ordinary muting, turn on **Use dual mute every time** under each selected mic in **Settings… → Microphones**.
 
 - **Dual muted** means HoldMic has confirmed both mute and zero gain across all channels.
 - If a mic supports only one method, HoldMic uses it and shows **Muted** once confirmed.
@@ -56,12 +58,12 @@ Unblocking leaves the mics muted. HoldMic restores any gain it lowered when you 
 
 The icon summarizes the state of the selected, connected mics. If HoldMic cannot verify one mic, open the menu to check each mic's status. The others still receive commands.
 
-In **Settings… → Menu bar icon**, choose one of six styles. The change takes effect immediately and persists across launches. **Corner Dot** is the default. The previews use the same artwork as the menu bar. Colors adapt to light and dark backgrounds. The sound waves are static symbols. HoldMic never measures audio levels.
+In **Settings… → General → Menu bar icon**, choose one of seven styles. Each option shows **Live** and **Muted** side by side. Choose **Outline** for a green outlined mic when live and a red slashed mic when muted. **Corner Dot** is the default. The change takes effect immediately and persists across launches. Colors adapt to light and dark backgrounds. HoldMic never measures audio levels.
 
 | Menu bar icon | Meaning |
 | --- | --- |
-| Mic outline | **Idle**. No mics are selected. |
-| Mic with sound waves and a green accent | **Live**. HoldMic has confirmed that all selected, connected mics are open. |
+| Neutral mic outline | **Idle**. No mics are selected. |
+| Green mic outline or mic with sound waves and a green accent | **Live**. HoldMic has confirmed that all selected, connected mics are open. |
 | Slashed mic with a red accent | Mute confirmed. The menu shows **Standby** while Push to Talk waits for a key press, or **Muted** otherwise. |
 | Padlock | **Blocked**. Mute is confirmed and the shortcut is locked. |
 | Power button | **Disabled**. Control is off. Check the menu for mics that need to reconnect before HoldMic can restore them. |
@@ -70,25 +72,25 @@ In **Settings… → Menu bar icon**, choose one of six styles. The change takes
 
 ## Launch at login
 
-Open the packaged `HoldMic.app` from a stable path and turn on **Settings… → Startup → Launch at Login**. If macOS asks for approval, click **Open Login Items…** and allow HoldMic. Turn the setting off to unregister the app. When launched at login, HoldMic respects the saved Disabled and Blocked states and follows the same crash recovery process.
+Open the packaged `HoldMic.app` from a stable path and turn on **Settings… → General → Launch at Login**. If macOS asks for approval, click **Open Login Items…** and allow HoldMic. Turn the setting off to unregister the app. When launched at login, HoldMic respects the saved Disabled and Blocked states and follows the same crash recovery process.
 
 ## On-screen status and sounds
 
-In **Settings… → Feedback**, **Play a sound when the mic opens or mutes** is off by default and works independently of the on-screen display. When enabled, HoldMic plays distinct system sounds after it confirms a switch between live and muted. If you use speakers, the mic may pick up the sound when it opens.
+In **Settings… → HUD & Sound**, **Play a sound on mute and unmute** is off by default and works independently of the on-screen display. When enabled, HoldMic plays distinct system sounds after it confirms a switch between live and muted. If you use speakers, the mic may pick up the sound when it opens.
 
-**Show microphone status on screen** is on by default in **Settings… → Feedback**. The heads-up display (HUD) shows **Live** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly. **Blocked** appears only after HoldMic confirms mute. If you see **Error** or **No Mic**, open the menu to check each mic. The HUD ignores clicks and never takes focus.
+**Show on-screen status** is on by default in **Settings… → HUD & Sound**. The heads-up display (HUD) shows **Live** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly. **Blocked** appears only after HoldMic confirms mute. If you see **Error** or **No Mic**, open the menu to check each mic. The HUD ignores clicks and never takes focus.
 
-Turn on **Always show HUD while live** to keep the HUD visible whenever the mics are live, including in Toggle and Push to Mute modes and after choosing **Go Live** from the menu. This option is off by default. Changes take effect immediately, even if the mics are already live. Turning off **Show microphone status on screen** hides the HUD and preserves this preference.
+Turn on **Always show while live** to keep the HUD visible whenever the mics are live, including in Toggle and Push to Mute modes and after choosing **Go Live** from the menu. This option is off by default. Changes take effect immediately, even if the mics are already live. Turning off **Show on-screen status** hides the HUD and preserves this preference.
 
-In **Settings… → HUD style**, choose **Flat**, **Frosted Glass**, **Liquid Glass** (the default), or **Compact Glass** (just an icon and three bars). Use **Preview** to compare states without changing the mic settings. HoldMic remembers your choice across launches. The animated bars indicate that the mic is live. They do not measure sound levels. Liquid Glass and Compact Glass use native glass effects on macOS 26 or later when built with Xcode 26 or later. Older versions use a blurred background.
+Under **Style**, choose **Flat**, **Frosted Glass**, **Liquid Glass** (the default), or **Compact Glass** (just an icon and three bars). Use the inline **Preview** to compare states without changing the mic settings. HoldMic remembers your choice across launches. The animated bars indicate that the mic is live. They do not measure sound levels. Liquid Glass and Compact Glass use native glass effects on macOS 26 or later when built with Xcode 26 or later. Older versions use a blurred background.
 
-In **Settings… → HUD position**, choose **Top** or **Bottom** under **Vertical** and **Left**, **Center**, or **Right** under **Horizontal**. The default is **Top + Center**. HoldMic saves the position separately from the style and applies it to each display, keeping the HUD clear of the menu bar, camera housing, and Dock.
+Under **Position**, pick one of six locations to see where the HUD will appear. The default is **Top center**. HoldMic saves the position separately from the style and applies it to each display, keeping the HUD clear of the menu bar, camera housing, and Dock.
 
 ## If the icon stays the same when you hold the shortcut
 
 For Right Option, **Only when pressed alone** is on by default. Push to Talk waits 100 ms before opening the mics. Toggle opens them on key release. Pressing another key while holding Right Option cancels the action and immediately mutes the mics, even if you're speaking. If you often type while talking, use a dedicated F key or turn this option off. With limited access, HoldMic can miss key combinations. If you press the second key after 100 ms, the mics may open briefly.
 
-Open **Settings… → Input Monitoring** and hold your shortcut. When HoldMic detects it, you'll see a message such as **F5 held** or **Right Option ⌥ held**. The **Live** status at the top of the window appears only after Core Audio confirms the mics are open. If you see a Secure Input warning, leave the password field and try again.
+Open **Settings… → Controls → Input Monitoring** and hold your shortcut. When HoldMic detects it, you'll see a message such as **F5 held** or **Right Option ⌥ held**. The **Live** status at the top of the window appears only after Core Audio confirms the mics are open. If you see a Secure Input warning, leave the password field and try again.
 
 Without Input Monitoring permission, all three modes support two fallback options.
 

@@ -1,262 +1,233 @@
 import AppKit
-import Carbon.HIToolbox
-import ServiceManagement
 import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
+private enum SettingsTab: String, CaseIterable {
+    case controls = "Controls"
+    case microphones = "Microphones"
+    case hud = "HUD & Sound"
+    case general = "General"
+
+    var symbol: String {
+        switch self {
+        case .controls: return "slider.horizontal.3"
+        case .microphones: return "mic"
+        case .hud: return "display"
+        case .general: return "gearshape"
+        }
+    }
+}
+
+@Observable
+private final class SettingsSelection {
+    var tab: SettingsTab = .controls
+}
+
 @MainActor
-func settingsWindow(model: Model) -> NSWindow {
-    let view = SettingsView(model: model)
-    let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-    window.title = "HoldMic Settings"
-    window.styleMask = [.titled, .closable, .miniaturizable]
-    window.isReleasedWhenClosed = false
-    window.center()
-    return window
+final class SettingsWindow {
+    private let selection = SettingsSelection()
+    private let window: NSWindow
+
+    init(model: Model) {
+        if model.snapshot.selection.names.isEmpty { selection.tab = .microphones }
+        let view = SettingsView(model: model, selection: selection)
+        window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = "HoldMic Settings"
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.center()
+    }
+
+    func show(forInputMonitoring: Bool = false) {
+        if forInputMonitoring { selection.tab = .controls }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
 }
 
 private struct SettingsView: View {
     @ObservedObject var model: Model
-    @State private var monitor: Any?
-    @Environment(\.controlActiveState) private var activity
-
-    private var explanation: String {
-        switch model.machine.mode {
-        case .pushToTalk: return "Hold to speak. Release to mute after the delay."
-        case .pushToMute: return "Starts muted. Press and release once to go live, then hold to mute."
-        case .toggle: return "Press once to go live. Press again to mute."
-        }
-    }
+    let selection: SettingsSelection
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .frame(width: 56, height: 56)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Label {
-                        Text(model.indicator.rawValue)
-                    } icon: {
-                        Image(nsImage: model.indicator.statusImage(style: model.menuBarStyle))
-                    }
-                    .font(.title3.bold())
-                    .foregroundStyle(model.indicator == .error ? Color.orange : Color.primary)
-                    Text(model.snapshot.selectionSummary)
-                        .lineLimit(1).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                ForEach(SettingsTab.allCases, id: \.self) { tab in
+                    SettingsTabButton(tab: tab, selection: selection)
                 }
-                Spacer()
-                if !model.enabled { Button("Enable") { model.send(.enable) } }
             }
-            .padding(.horizontal, 22).padding(.top, 20)
+            .padding(.vertical, 9)
 
-            Form {
-                Section("Microphones to control") {
-                    let rows = model.snapshot.microphones
-                    if rows.isEmpty { Text("No microphones found").foregroundStyle(.secondary) }
-                    ForEach(rows) { mic in
-                        Toggle(isOn: Binding(get: { mic.selected }, set: { model.setControlled(mic, $0) })) {
-                            HStack(spacing: 6) {
-                                Text(mic.name).lineLimit(2).truncationMode(.middle)
-                                ForEach(mic.badges, id: \.self) { badge in
-                                    Text(badge)
-                                        .font(.caption.weight(.medium))
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(.quaternary, in: Capsule())
-                                        .fixedSize()
-                                }
-                                Spacer(minLength: 4)
-                                if let detail = mic.detail {
-                                    Text(detail).foregroundStyle(.secondary).font(.callout)
-                                }
-                            }
-                        }
-                        .toggleStyle(.checkbox)
-                        .disabled(!model.canToggle(mic))
-                        if mic.selected {
-                            Toggle("Use dual mute every time", isOn: Binding(
-                                get: { model.snapshot.dualMuteUIDs.contains(mic.id) },
-                                set: { model.setDualMute(mic, $0) }))
-                                .toggleStyle(.checkbox).font(.callout).padding(.leading, 20)
-                                .accessibilityLabel("Use dual mute every time for " + mic.name)
-                        }
-                    }
-                    Text("One shortcut controls all checked mics. Unchecking restores mute and gain. Block always requests dual mute (mute and zero gain) when supported.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
+            Divider()
+            status
+            Divider()
 
-                Section("Microphone control") {
-                    Picker("Mode", selection: Binding(get: { model.machine.mode }, set: model.configure)) {
-                        ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .labelsHidden().pickerStyle(.segmented)
-                    Text(explanation).font(.callout).foregroundStyle(.secondary)
-                    HStack {
-                        Text("Release delay")
-                        Slider(value: $model.delay, in: 0...2, step: 0.05)
-                            .accessibilityLabel("Release delay")
-                        Text("\(Int((model.delay * 1000).rounded())) ms")
-                            .monospacedDigit().frame(width: 66, alignment: .trailing)
-                    }
-                    .disabled(model.machine.mode != .pushToTalk)
-                }
+            ScrollView {
+                panel
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+            }
+            .id(selection.tab)
+            .background(Color.primary.opacity(0.036))
+        }
+        .frame(width: 524, height: 560)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
 
-                Section("Feedback") {
-                    Toggle("Show microphone status on screen", isOn: $model.showHUD)
-                    Toggle("Always show HUD while live", isOn: $model.alwaysShowHUDWhileLive)
-                        .disabled(!model.showHUD)
-                    Toggle("Play a sound when the mic opens or mutes", isOn: $model.playSounds)
-                }
+    @ViewBuilder
+    private var panel: some View {
+        switch selection.tab {
+        case .controls: ControlsSettingsView(model: model)
+        case .microphones: MicrophonesSettingsView(model: model)
+        case .hud: HUDSettingsView(model: model)
+        case .general: GeneralSettingsView(model: model)
+        }
+    }
 
-                Section("HUD style") {
-                    HUDStylePicker(selection: $model.hudStyle)
-                }
-
-                Section("HUD position") {
-                    HUDPositionPicker(layout: $model.hudLayout)
-                }
-
-                Section("Menu bar icon") {
-                    MenuBarStylePicker(selection: $model.menuBarStyle)
-                }
-
-                Section("Startup") {
-                    LoginItemSetting()
-                }
-
-                Section("Global shortcut") {
-                    HStack {
-                        Text(monitor == nil ? model.shortcut.label : "Press keys or Esc to cancel")
-                            .fontWeight(.medium)
-                        Spacer()
-                        Button(monitor == nil ? "Record…" : "Cancel") {
-                            if monitor == nil { record() } else { finish() }
-                        }
-                    }
-                    HStack {
-                        Text("Single key")
-                        Spacer()
-                        Button("Right Option ⌥") { finish(); model.setShortcut(.rightOption) }
-                        Button("Fn / Globe") { finish(); model.setShortcut(.function) }
-                        Menu("F keys") {
-                            ForEach(Shortcut.functionKeys, id: \.code) { key in
-                                Button(key.label) { finish(); model.setShortcut(key) }
-                            }
-                        }
+    private var status: some View {
+        HStack(spacing: 10) {
+            Button {
+                selection.tab = .microphones
+            } label: {
+                HStack(spacing: 8) {
+                    Image(nsImage: model.indicator.statusImage(style: model.menuBarStyle, dark: scheme == .dark))
+                        .accessibilityHidden(true)
+                    Text(model.indicator.rawValue)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(model.indicator == .error ? Color.orange : Color.primary)
                         .fixedSize()
+                    Divider().frame(height: 14)
+                    Text(model.snapshot.selectionSummary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if selection.tab != .microphones {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(.secondary)
                     }
-                    if model.shortcut.canPoll {
-                        Toggle("Only when pressed alone",
-                               isOn: Binding(get: { model.onlyWhenAlone }, set: model.setOnlyWhenAlone))
-                        if model.onlyWhenAlone {
-                            Text("Other keys cancel the hold and mute immediately. Push to Talk waits 100 ms. Toggle opens on release.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    Text("If a key controls a macOS feature, hold Fn to send the F key. Fn may also trigger the Globe key action.")
-                        .font(.callout).foregroundStyle(.secondary)
                 }
-
-                Section("Input Monitoring") {
-                    HStack {
-                        Label(model.shortcutStatus, systemImage: model.machine.pressedAt != nil ? "keyboard.fill" : "keyboard")
-                        Spacer()
-                        if !model.listening && model.enabled && model.machine.intent != .blocked {
-                            Button("Request Access") { model.refreshKeys(request: true) }
-                        }
-                    }
-                    Group {
-                        if model.registered {
-                            Text("macOS may reserve this shortcut for HoldMic. Enable Input Monitoring to let other apps receive it too.")
-                        } else if model.listening {
-                            Text("Keys still reach other apps. Press your shortcut to check that HoldMic detects it.")
-                        } else if model.enabled && model.machine.intent != .blocked {
-                            Text("Enable HoldMic in System Settings → Privacy & Security → Input Monitoring. After a rebuild, remove the old entry, add the new app and reopen it.")
-                        }
-                    }
-                    .font(.callout).foregroundStyle(.secondary)
-                }
+                .contentShape(Rectangle())
             }
-            .formStyle(.grouped)
+            .buttonStyle(.plain)
+            .help("Show microphones")
+            if !model.enabled {
+                Button("Enable") { model.send(.enable) }
+            }
         }
-        .frame(width: 504, height: 644)
-        .onChange(of: activity) { _, state in if state == .inactive { finish() } }
-        .onDisappear { finish() }
+        .font(.callout)
+        .padding(.horizontal, 20)
+        .frame(height: 40)
+        .background(.background.opacity(0.45))
+    }
+}
+
+private struct SettingsTabButton: View {
+    let tab: SettingsTab
+    let selection: SettingsSelection
+    @State private var hovering = false
+
+    var body: some View {
+        let selected = selection.tab == tab
+        Button {
+            selection.tab = tab
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: tab.symbol)
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(height: 22)
+                Text(tab.rawValue)
+                    .font(.callout.weight(selected ? .semibold : .medium))
+            }
+            .frame(width: 104, height: 54)
+            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            .background {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(selected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(hovering ? 0.06 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct SettingsSection<Content: View>: View {
+    let title: String
+    let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
     }
 
-    private func record() {
-        model.pauseShortcut(true)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.isARepeat { return nil }
-            if event.keyCode != kVK_Escape {
-                let flags = event.cgEvent?.flags ?? []
-                let prefix = [(CGEventFlags.maskControl, "⌃"), (.maskAlternate, "⌥"),
-                              (.maskShift, "⇧"), (.maskCommand, "⌘")]
-                    .compactMap { flags.contains($0.0) ? $0.1 : nil }.joined()
-                model.setShortcut(Shortcut(code: event.keyCode, flags: flags, label: prefix + keyName(event)))
-            }
-            finish()
-            return nil
-        }
-        if monitor == nil { model.pauseShortcut(false) }
-    }
-
-    private func finish() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-            model.pauseShortcut(false)
-        }
-    }
-
-    private func keyName(_ event: NSEvent) -> String {
-        if let key = Shortcut.functionKeys.first(where: { $0.code == event.keyCode }) { return key.label }
-        switch Int(event.keyCode) {
-        case kVK_Space: return "Space"
-        case kVK_Tab: return "Tab"
-        case kVK_Return: return "Return"
-        case kVK_Delete: return "Delete"
-        case kVK_LeftArrow: return "←"
-        case kVK_RightArrow: return "→"
-        case kVK_UpArrow: return "↑"
-        case kVK_DownArrow: return "↓"
-        default:
-            if let chars = event.charactersIgnoringModifiers, let first = chars.unicodeScalars.first {
-                if (0xF704...0xF726).contains(first.value) { return "F\(first.value - 0xF704 + 1)" }
-                if !CharacterSet.controlCharacters.contains(first) { return chars.uppercased() }
-            }
-            return "Key \(event.keyCode)"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, 2)
+            content
         }
     }
 }
 
-private struct LoginItemSetting: View {
-    @State private var login = LoginItem()
-    @Environment(\.controlActiveState) private var activity
+struct SettingsGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Toggle("Launch at Login", isOn: Binding(
-            get: { login.registered },
-            set: { login.setRegistered($0) }))
-            .disabled(login.status == .notFound)
-            .onAppear { login.refresh() }
-            .onChange(of: activity) { _, value in
-                if value != .inactive { login.refresh() }
-            }
-        if login.status == .requiresApproval {
-            HStack {
-                Text("Waiting for approval in System Settings.").foregroundStyle(.secondary)
-                Spacer()
-                Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
-            }
-        } else if login.status == .notFound {
-            Text("Open the signed HoldMic.app bundle to configure login.")
-                .font(.callout).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            content
         }
-        if let message = login.errorMessage {
-            Text(message).font(.callout).foregroundStyle(.orange)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .background {
+            RoundedRectangle(cornerRadius: 13)
+                .fill(.background)
+                .overlay {
+                    if scheme == .dark {
+                        RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.065))
+                    }
+                }
         }
+        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(.quaternary).allowsHitTesting(false) }
+    }
+}
+
+struct SettingsSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, isOn: Binding<Bool>) {
+        self.title = title
+        _isOn = isOn
+    }
+
+    var body: some View {
+        SettingsRow {
+            Toggle(isOn: $isOn) {
+                Text(title).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+        }
+    }
+}
+
+struct SettingsRow<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            content
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 41, alignment: .leading)
     }
 }

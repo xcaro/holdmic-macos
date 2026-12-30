@@ -13,7 +13,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var sounds = MicrophoneSounds()
     private var playing: NSSound?
     private var tracking = false
-    private var settings: NSWindow?
+    private lazy var settings = SettingsWindow(model: model)
 
     init(model: Model) {
         self.model = model
@@ -130,13 +130,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func showSettings() {
-        if settings == nil { settings = settingsWindow(model: model) }
-        NSApp.activate(ignoringOtherApps: true)
-        settings?.makeKeyAndOrderFront(nil)
+        settings.show()
     }
 
     @objc private func permission() {
-        showSettings()
+        settings.show(forInputMonitoring: true)
         model.refreshKeys(request: true)
     }
     @objc private func enable() { model.send(.enable) }

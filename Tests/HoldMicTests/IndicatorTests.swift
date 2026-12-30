@@ -288,10 +288,55 @@ final class IndicatorTests: XCTestCase {
         }
     }
 
+    func testIconsWithBackgroundsUseWhiteForegrounds() throws {
+        for style in [MenuBarStyle.circle, .rounded, .badge] {
+            for state in Indicator.allCases {
+                if style == .badge && (state == .idle || state == .disabled) { continue }
+                for dark in [false, true] {
+                    let image = state.statusImage(style: style, dark: dark)
+                    // Isolate the mark inside the badge, excluding the main microphone.
+                    let region = style == .badge ? NSRect(x: 12, y: 3.5, width: 6, height: 6)
+                                                 : NSRect(origin: .zero, size: image.size)
+                    // Render at 3× so thin strokes have solid pixels between antialiased edges.
+                    let size = NSSize(width: region.width * 3, height: region.height * 3)
+                    let scaled = NSImage(size: size, flipped: false) { bounds in
+                        image.draw(in: bounds, from: region, operation: .sourceOver, fraction: 1)
+                        return true
+                    }
+                    let data = try XCTUnwrap(scaled.tiffRepresentation)
+                    let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+                    let hasWhite = (0..<bitmap.pixelsHigh).contains { y in
+                        (0..<bitmap.pixelsWide).contains { x in
+                            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                            return color.alphaComponent > 0.9 &&
+                                min(color.redComponent, color.greenComponent, color.blueComponent) > 0.9
+                        }
+                    }
+                    XCTAssertTrue(hasWhite, "\(style.title) / \(state.rawValue) / dark: \(dark)")
+                }
+            }
+        }
+    }
+
     func testMenuSymbolsExistInAppKit() {
         for state in Indicator.allCases {
             XCTAssertNotNil(NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil), state.symbol)
         }
+    }
+
+    func testOutlinedMicChangesShapeWhenMuted() throws {
+        let style = MenuBarStyle.outline
+        XCTAssertEqual(style.size, NSSize(width: 20, height: 20))
+
+        func hasInkAtCenter(_ state: Indicator) throws -> Bool {
+            let data = try XCTUnwrap(state.statusImage(style: style, dark: true).tiffRepresentation)
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+            let center = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+            return center.alphaComponent > 0.5
+        }
+
+        XCTAssertFalse(try hasInkAtCenter(.live), "The live microphone capsule is hollow")
+        XCTAssertTrue(try hasInkAtCenter(.muted), "The mute slash crosses the microphone capsule")
     }
 
     func testEmptySelectionStartsIdleAndLooksDifferentFromLive() throws {
