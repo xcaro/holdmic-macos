@@ -41,6 +41,29 @@ final class SilencerTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: url) }
 
+    func testOnlyPendingReadbacksCanSoftenAStatusTransition() {
+        let selected: Set<String> = ["uid1"]
+        XCTAssertEqual(engine.reconcile(inventory, selectedUIDs: selected, target: .muted, now: 0), .muted)
+        io.ignored = [mute]
+        assertError(engine.reconcile(inventory, selectedUIDs: selected, target: .live, now: 1))
+        XCTAssertTrue(engine.awaitingReadback)
+        assertError(engine.reconcile(inventory, selectedUIDs: selected, target: .live, now: 1.012))
+        XCTAssertTrue(engine.awaitingReadback)
+        io.values[1]?[mute] = 0
+        XCTAssertEqual(engine.reconcile(inventory, selectedUIDs: selected, target: .live, now: 1.02), .live)
+        XCTAssertFalse(engine.awaitingReadback)
+
+        assertError(engine.reconcile(inventory, selectedUIDs: selected, target: .muted, now: 2))
+        XCTAssertTrue(engine.awaitingReadback)
+        let inputs = Inventory(devices: [input(1), input(2)])
+        assertError(engine.reconcile(inputs, selectedUIDs: ["uid1", "uid2"], target: .muted, now: 2.01))
+        XCTAssertFalse(engine.awaitingReadback)
+        io.ignored = []
+        io.rejected = [mute, gain]
+        assertError(engine.reconcile(inventory, selectedUIDs: selected, target: .muted, now: 2.02))
+        XCTAssertFalse(engine.awaitingReadback)
+    }
+
     func testBlockUpgradesAnExistingMuteAndReassertsBothLayers() {
         var machine = TalkMachine(mode: .pushToTalk)
         func apply() -> AudioState {

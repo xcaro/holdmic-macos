@@ -20,6 +20,8 @@ public final class Silencer {
 
     private var active: [String: Attempt] = [:]
     public private(set) var deviceStates: [String: AudioState] = [:]
+    // Presentation hint only. The audio result remains an error until verified.
+    public private(set) var awaitingReadback = false
     public private(set) var dualMutedUIDs: Set<String> = []
     private var lastWrite: [String: TimeInterval] = [:]
     public var pendingUIDs: Set<String> { Set(log.entries.keys) }
@@ -36,6 +38,8 @@ public final class Silencer {
         let wanted: Set<String> = target == .restore ? [] : selectedUIDs
         var next: [String: Attempt] = [:]
         var failures: [String] = []
+        var pendingReads = 0
+        awaitingReadback = false
         deviceStates = [:]
         dualMutedUIDs = []
         restoreIssues = []
@@ -60,13 +64,18 @@ public final class Silencer {
                     }
                     // Do not fight an external mute while live.
                     let after = Reading(device, io: io)
-                    guard !after.plans(channels: device.channels).isEmpty, after.failures.isEmpty,
-                          !after.isSilent(channels: device.channels) else {
+                    guard !after.plans(channels: device.channels).isEmpty, after.failures.isEmpty else {
                         throw Failure("Cannot confirm live input")
+                    }
+                    if after.isSilent(channels: device.channels) {
+                        // Gain and mute can generate separate notifications for one write.
+                        let recentWrite = lastWrite[uid].map { now - $0 < 0.2 } ?? false
+                        throw Failure("Cannot confirm live input", awaitingReadback: recentWrite && before.failures.isEmpty)
                     }
                     deviceStates[uid] = .live
                 }
             } catch {
+                if (error as? Failure)?.awaitingReadback == true { pendingReads += 1 }
                 let reason = "\(device.name) — \(error.localizedDescription)"
                 failures.append(reason)
                 deviceStates[uid] = .error([reason])
@@ -88,7 +97,11 @@ public final class Silencer {
         }
         // An incomplete scan cannot confirm that a missing mic is disconnected.
         if next.count < wanted.count { failures += inventory.issues }
-        if !failures.isEmpty { return .error(failures) }
+        if !failures.isEmpty {
+            awaitingReadback = pendingReads == failures.count && restoreIssues.isEmpty
+                && (target != .live || pendingReads == next.count)
+            return .error(failures)
+        }
         if next.isEmpty { return wanted.isEmpty ? .idle : .noDevice }
         return target == .live ? .live : .muted
     }
@@ -164,7 +177,9 @@ public final class Silencer {
             // the change before attempting a different control.
             let start = attempt.failedSince ?? now
             attempt.failedSince = start
-            if now - start < 0.2 { break }
+            if now - start < 0.2 {
+                throw Failure(reason, awaitingReadback: after.failures.isEmpty && before.failures.isEmpty)
+            }
         }
         throw Failure(reason)
     }
@@ -210,5 +225,9 @@ public final class Silencer {
 
 private struct Failure: LocalizedError {
     let errorDescription: String?
-    init(_ text: String) { errorDescription = text }
+    let awaitingReadback: Bool
+    init(_ text: String, awaitingReadback: Bool = false) {
+        errorDescription = text
+        self.awaitingReadback = awaitingReadback
+    }
 }

@@ -60,6 +60,7 @@ final class Model: ObservableObject {
 
     @Published private(set) var machine: TalkMachine
     @Published private(set) var snapshot = Snapshot()
+    @Published private(set) var presentation = MicrophonePresentation()
     @Published private(set) var listening = false
     @Published private(set) var registered = false
     @Published private(set) var shortcutIssue: String?
@@ -90,9 +91,8 @@ final class Model: ObservableObject {
     let recovering: Bool
 
     var indicator: Indicator {
-        if machine.target == .blocked && snapshot.target != .blocked { return .error }
         if machine.intent == .standby && !listening && !registered && !shortcut.canPoll && snapshot.audio == .muted { return .error }
-        return Indicator(intent: machine.intent, observed: snapshot.audio)
+        return presentation.indicator
     }
     var enabled: Bool { machine.intent != .disabled }
     var shortcutStatus: String {
@@ -133,13 +133,19 @@ final class Model: ObservableObject {
         if recovering { defaults.set(true, forKey: "disabled") }
         keys.send = { [weak self] event in self?.send(event) }
         audio.start(target: machine.target) { [weak self] result in
-            self?.snapshot = result
-            self?.changed()
+            guard let self else { return }
+            self.snapshot = result
+            self.refreshPresentation()
         }
         refreshKeys()
         let timer = Timer(timeInterval: 0.015, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    private func refreshPresentation() {
+        presentation.update(machine: machine, snapshot: snapshot, now: now)
+        changed()
     }
 
     func send(_ event: TalkMachine.Event) {
@@ -170,7 +176,7 @@ final class Model: ObservableObject {
             defaults.set(next.intent == .blocked, forKey: "blocked")
             refreshKeys()
         }
-        changed()
+        refreshPresentation()
     }
 
     private func interrupt(_ reason: String) {
@@ -185,6 +191,7 @@ final class Model: ObservableObject {
             keys.auditHeldKey()
         }
         if machine.pressedAt != nil || machine.deadline != nil { send(.timer) }
+        if let deadline = presentation.deadline, now >= deadline { refreshPresentation() }
         if now >= nextSessionCheck && (machine.target == .live || machine.pressedAt != nil) {
             nextSessionCheck = now + 0.3
             if let issue = keys.sessionIssue { interrupt(issue) }

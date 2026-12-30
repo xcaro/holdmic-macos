@@ -4,6 +4,125 @@ import HoldMicCore
 import HoldMicMac
 
 final class IndicatorTests: XCTestCase {
+    func testHotkeyChangesIconAndHUDTogetherOnlyOnConfirmation() {
+        var machine = TalkMachine(mode: .pushToTalk)
+        var display = MicrophonePresentation()
+        var snapshot = Snapshot()
+        snapshot.target = .muted
+        snapshot.audio = .muted
+        func refresh(_ now: TimeInterval, _ icon: Indicator, _ hud: Indicator, persistent: Bool) {
+            display.update(machine: machine, snapshot: snapshot, now: now)
+            XCTAssertEqual(display.indicator, icon)
+            XCTAssertEqual(display.feedback?.state, hud)
+            XCTAssertEqual(display.feedback?.persistent, persistent)
+        }
+
+        refresh(0, .standby, .muted, persistent: false)
+        machine.handle(.down, now: 1)
+        refresh(1, .standby, .muted, persistent: false)
+        snapshot.target = .live
+        snapshot.audio = .error(["Awaiting readback"])
+        snapshot.awaitingReadback = true
+        refresh(1.008, .standby, .muted, persistent: false)
+        snapshot.audio = .live
+        snapshot.awaitingReadback = false
+        refresh(1.020, .live, .live, persistent: true)
+        XCTAssertNil(display.deadline)
+
+        machine.handle(.up, now: 2, delay: 0.15)
+        refresh(2, .live, .live, persistent: true)
+        machine.handle(.timer, now: 2.16)
+        refresh(2.16, .live, .live, persistent: true)
+        snapshot.target = .muted
+        snapshot.audio = .muted
+        refresh(2.17, .standby, .muted, persistent: false)
+        XCTAssertNil(display.deadline)
+    }
+
+    func testPendingMuteExpiresAndDoesNotHideFailuresOrDisconnects() throws {
+        for result in [AudioState.error(["USB"]), .noDevice, .idle] {
+            var machine = TalkMachine(mode: .pushToMute)
+            machine.handle(.open, now: 0)
+            var display = MicrophonePresentation()
+            var snapshot = Snapshot()
+            snapshot.target = .live
+            snapshot.audio = .live
+            display.update(machine: machine, snapshot: snapshot, now: 0)
+            machine.handle(.down, now: 1)
+            display.update(machine: machine, snapshot: snapshot, now: 1)
+            XCTAssertEqual(display.indicator, .live)
+            let deadline = try XCTUnwrap(display.deadline)
+            XCTAssertLessThanOrEqual(deadline, 1.080)
+            var stalled = display
+            stalled.update(machine: machine, snapshot: snapshot, now: deadline)
+            XCTAssertEqual(stalled.indicator, .error)
+            XCTAssertNil(stalled.deadline)
+
+            snapshot.target = .muted
+            snapshot.audio = result
+            display.update(machine: machine, snapshot: snapshot, now: 1.005)
+            XCTAssertEqual(display.indicator, Indicator(intent: .muted, observed: result))
+            XCTAssertNil(display.deadline)
+            if case .error = result {
+                XCTAssertEqual(display.feedback?.state, .error)
+            }
+        }
+    }
+
+    func testQuickReversalDoesNotFlashAnErrorOrExtendTheWait() {
+        var machine = TalkMachine(mode: .pushToTalk)
+        var display = MicrophonePresentation()
+        var snapshot = Snapshot()
+        snapshot.target = .muted
+        snapshot.audio = .muted
+        display.update(machine: machine, snapshot: snapshot, now: 0)
+        machine.handle(.down, now: 1)
+        display.update(machine: machine, snapshot: snapshot, now: 1)
+        let deadline = display.deadline
+        machine.handle(.up, now: 1.010)
+        display.update(machine: machine, snapshot: snapshot, now: 1.010)
+        XCTAssertEqual(display.deadline, deadline)
+        snapshot.target = .live
+        snapshot.audio = .live
+        display.update(machine: machine, snapshot: snapshot, now: 1.012)
+        XCTAssertEqual(display.indicator, .live)
+        XCTAssertNil(display.feedback)
+        snapshot.target = .muted
+        snapshot.audio = .muted
+        display.update(machine: machine, snapshot: snapshot, now: 1.020)
+        XCTAssertEqual(display.indicator, .standby)
+        XCTAssertNil(display.deadline)
+
+        machine.handle(.down, now: 2)
+        display.update(machine: machine, snapshot: snapshot, now: 2)
+        machine.handle(.block, now: 2.010)
+        display.update(machine: machine, snapshot: snapshot, now: 2.010)
+        XCTAssertEqual(display.indicator, .error)
+        XCTAssertNil(display.feedback)
+        XCTAssertNil(display.deadline)
+    }
+
+    func testToggleDoesNotKeepAnUnconfirmedReadbackPastTheDeadline() throws {
+        var machine = TalkMachine(mode: .toggle)
+        var display = MicrophonePresentation()
+        var snapshot = Snapshot()
+        snapshot.target = .muted
+        snapshot.audio = .muted
+        display.update(machine: machine, snapshot: snapshot, now: 0)
+        machine.handle(.down, now: 1)
+        display.update(machine: machine, snapshot: snapshot, now: 1)
+        let deadline = try XCTUnwrap(display.deadline)
+        snapshot.target = .live
+        snapshot.audio = .error(["Readback"])
+        snapshot.awaitingReadback = true
+        display.update(machine: machine, snapshot: snapshot, now: 1.012)
+        XCTAssertEqual(display.indicator, .muted)
+        display.update(machine: machine, snapshot: snapshot, now: deadline)
+        XCTAssertEqual(display.indicator, .error)
+        XCTAssertEqual(display.feedback?.state, .error)
+        XCTAssertNil(display.deadline)
+    }
+
     func testOptionalSoundsRequireAConfirmedTransitionAndNeverPlayDuringTests() throws {
         var sounds = MicrophoneSounds()
         var machine = TalkMachine(mode: .pushToTalk)
