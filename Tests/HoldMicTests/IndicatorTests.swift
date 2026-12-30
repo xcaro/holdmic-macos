@@ -4,6 +4,28 @@ import HoldMicCore
 import HoldMicMac
 
 final class IndicatorTests: XCTestCase {
+    func testOptionalSoundsRequireAConfirmedTransitionAndNeverPlayDuringTests() throws {
+        var sounds = MicrophoneSounds()
+        var machine = TalkMachine(mode: .pushToTalk)
+        func cue(_ audio: AudioState) -> MicrophoneFeedback? {
+            MicrophoneFeedback(machine: machine, confirmedTarget: machine.target, audio: audio)
+        }
+        XCTAssertNil(sounds.next(cue(.muted), enabled: false))
+        XCTAssertNil(sounds.next(cue(.muted), enabled: true))
+        machine.handle(.down, now: 0)
+        XCTAssertNil(sounds.next(nil, enabled: true))
+        XCTAssertNil(sounds.next(cue(.error(["USB"])), enabled: true))
+        let open = try XCTUnwrap(sounds.next(cue(.live), enabled: true))
+        XCTAssertNil(sounds.next(cue(.live), enabled: true))
+        machine.handle(.block, now: 1)
+        let muted = try XCTUnwrap(sounds.next(cue(.muted), enabled: true))
+        XCTAssertNotEqual(open.name, muted.name)
+        machine.handle(.unblock, now: 2)
+        XCTAssertNil(sounds.next(cue(.muted), enabled: true))
+        machine.handle(.down, now: 3)
+        XCTAssertNil(sounds.next(cue(.live), enabled: false))
+    }
+
     func testFeedbackFollowsConfirmedHardwareThroughReleaseDelay() {
         var machine = TalkMachine(mode: .pushToTalk)
         func cue(_ target: Target, _ audio: AudioState) -> MicrophoneFeedback? {

@@ -9,6 +9,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     private let model: Model
     private let hud = MicrophoneHUD()
+    private var sounds = MicrophoneSounds()
+    private var playing: NSSound?
     private var tracking = false
     private var settings: NSWindow?
 
@@ -33,6 +35,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let feedback = MicrophoneFeedback(machine: model.machine, confirmedTarget: model.snapshot.target,
                                           audio: model.snapshot.audio)
         hud.update(model.showHUD ? feedback : nil)
+        if let sound = sounds.next(feedback, enabled: model.playSounds) {
+            playing?.stop()
+            playing = sound
+            sound.volume = 0.35
+            sound.play()
+        } else if !model.playSounds || feedback == nil {
+            playing?.stop()
+            playing = nil
+        }
         if tracking { rebuild() }
     }
 
