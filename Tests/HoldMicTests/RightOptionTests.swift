@@ -8,6 +8,67 @@ import XCTest
 final class RightOptionTests: XCTestCase {
     private let option = Shortcut.rightOption
 
+    func testOptionArrowCannotOpenAnyModeAndRequiresRelease() throws {
+        for mode in Mode.allCases {
+            let keys = GlobalKeys()
+            keys.onlyWhenAlone = true
+            keys.pollConflict = { _ in false }
+            var machine = TalkMachine(mode: mode)
+            keys.send = { [weak keys] edge in
+                machine.handle(edge, now: 0, delay: 2)
+                keys?.held = machine.pressedAt != nil
+                XCTAssertEqual(machine.target, .muted)
+            }
+            let event = try XCTUnwrap(CGEvent(source: nil))
+            func feed(_ type: CGEventType, _ key: Int, _ flags: CGEventFlags) {
+                event.type = type
+                event.setIntegerValueField(.keyboardEventKeycode, value: Int64(key))
+                event.flags = flags
+                keys.receive(type, event)
+            }
+            feed(.flagsChanged, kVK_RightOption, .maskAlternate)
+            XCTAssertTrue(keys.held)
+            feed(.keyDown, kVK_LeftArrow, .maskAlternate)
+            feed(.keyUp, kVK_LeftArrow, .maskAlternate)
+            keys.readOption = { .right }
+            for _ in 0..<4 { keys.auditHeldKey() }
+            XCTAssertFalse(keys.held)
+            feed(.flagsChanged, kVK_RightOption, [])
+            machine.handle(.timer, now: 1)
+            XCTAssertEqual(machine.target, .muted)
+            XCTAssertNil(machine.deadline)
+            feed(.flagsChanged, kVK_RightOption, [.maskAlternate, .maskShift])
+            XCTAssertFalse(keys.held)
+        }
+    }
+
+    func testSoloGuardWithLimitedAccessCancelsBeforeReleaseAndRearms() {
+        let keys = GlobalKeys()
+        keys.onlyWhenAlone = true
+        var machine = TalkMachine(mode: .toggle)
+        keys.send = { [weak keys] edge in
+            machine.handle(edge, now: 0)
+            keys?.held = machine.pressedAt != nil
+        }
+        func sample(_ state: Shortcut.OptionState, conflict: Bool = false) {
+            keys.readOption = { state }
+            keys.pollConflict = { _ in conflict }
+            keys.auditHeldKey()
+            keys.auditHeldKey()
+        }
+        sample(.other)
+        sample(.right)
+        XCTAssertTrue(keys.held)
+        sample(.right, conflict: true)
+        sample(.right)
+        sample(.other)
+        XCTAssertEqual(machine.target, .muted)
+        sample(.right)
+        XCTAssertEqual(machine.target, .muted)
+        sample(.other)
+        XCTAssertEqual(machine.target, .live)
+    }
+
     func testGenericOptionFlagUsesKeyCodeAndRejectsLeft() {
         let left = CGKeyCode(kVK_Option)
         let otherSide = CGEventFlags(rawValue: UInt64(NX_DEVICELALTKEYMASK))

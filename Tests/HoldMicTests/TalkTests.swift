@@ -5,6 +5,27 @@ import IOKit.hidsystem
 @testable import HoldMicMac
 
 final class TalkTests: XCTestCase {
+    func testSoloPressGuardAndLateChordIgnoreReleaseDelay() {
+        var machine = TalkMachine(mode: .pushToTalk)
+        machine.handle(.soloDown, now: 0)
+        machine.handle(.up, now: 0.04, delay: 2)
+        machine.handle(.timer, now: 1)
+        XCTAssertEqual(machine.target, .muted)
+        machine.handle(.soloDown, now: 2)
+        machine.handle(.timer, now: 2.09)
+        XCTAssertEqual(machine.target, .muted)
+        machine.handle(.timer, now: 2.11)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.interrupted, now: 2.2)
+        machine.handle(.up, now: 2.3, delay: 2)
+        XCTAssertEqual(machine.target, .muted)
+        XCTAssertNil(machine.deadline)
+        machine.handle(.soloDown, now: 3)
+        machine.handle(.block, now: 3.01)
+        machine.handle(.timer, now: 4)
+        XCTAssertEqual(machine.intent, .blocked)
+    }
+
     func testReleaseDelayRepressAndInterruption() {
         var machine = TalkMachine(mode: .pushToTalk)
         XCTAssertEqual(machine.intent, .standby)
