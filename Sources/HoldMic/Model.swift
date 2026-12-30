@@ -17,7 +17,7 @@ extension Snapshot {
             let detail: String?
             switch deviceStates[device.uid] {
             case .live: detail = "Live"
-            case .muted: detail = "Muted"
+            case .muted: detail = dualMutedUIDs.contains(device.uid) ? "Dual muted" : "Muted"
             case .error: detail = "Unconfirmed"
             default: detail = device.supportsControl ? nil : "No mute or gain control"
             }
@@ -68,6 +68,7 @@ final class Model: ObservableObject {
     let recovering: Bool
 
     var indicator: Indicator {
+        if machine.target == .blocked && snapshot.target != .blocked { return .error }
         if machine.intent == .standby && !listening && !registered && !shortcut.canPoll && snapshot.audio == .muted { return .error }
         return Indicator(intent: machine.intent, observed: snapshot.audio)
     }
@@ -190,6 +191,10 @@ final class Model: ObservableObject {
         // Adding a mic should never unmute it as a side effect of checking a box.
         if controlled && machine.target == .live { send(.configure(machine.mode)) }
         audio.setControlled(row.id, controlled)
+    }
+
+    func setDualMute(_ row: MicrophoneRow, _ enabled: Bool) {
+        audio.setDualMute(row.id, enabled)
     }
 
     func configure(_ mode: Mode) {

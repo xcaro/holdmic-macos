@@ -63,8 +63,15 @@ private struct SettingsView: View {
                         }
                         .toggleStyle(.checkbox)
                         .disabled(!model.canToggle(mic))
+                        if mic.selected {
+                            Toggle("Use dual mute every time", isOn: Binding(
+                                get: { model.snapshot.dualMuteUIDs.contains(mic.id) },
+                                set: { model.setDualMute(mic, $0) }))
+                                .toggleStyle(.checkbox).font(.callout).padding(.leading, 20)
+                                .accessibilityLabel("Use dual mute every time for " + mic.name)
+                        }
                     }
-                    Text("One shortcut controls all checked mics. Your macOS input stays unchanged. Unchecking a mic restores its original mute and gain.")
+                    Text("One shortcut controls all checked mics. Unchecking restores mute and gain. Block always requests dual mute (mute and zero gain) when supported.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
 

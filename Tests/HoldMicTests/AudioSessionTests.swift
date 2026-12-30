@@ -34,12 +34,14 @@ final class AudioSessionTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(["offline": "USB microphone"], forKey: "controlledInputs")
+        defaults.set(["offline", "stale"], forKey: "dualMuteInputs")
         let session = try AudioSession(folder: folder, defaults: defaults)
         let changed = expectation(description: "Selection cleared")
         var loaded = false
         session.start(target: .restore) { snapshot in
             if !loaded {
                 XCTAssertEqual(snapshot.selection.names, ["offline": "USB microphone"])
+                XCTAssertEqual(snapshot.dualMuteUIDs, ["offline"])
                 loaded = true
                 session.setControlled("offline", false)
             } else if snapshot.selection.uids.isEmpty {
@@ -49,6 +51,7 @@ final class AudioSessionTests: XCTestCase {
         wait(for: [changed], timeout: 5)
         session.stopAndRestore()
         XCTAssertEqual(defaults.dictionary(forKey: "controlledInputs")?.count, 0)
+        XCTAssertEqual(defaults.stringArray(forKey: "dualMuteInputs"), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 }
