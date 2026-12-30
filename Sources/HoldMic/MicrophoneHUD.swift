@@ -68,7 +68,7 @@ final class MicrophoneHUD: NSObject {
                 panel.hidesOnDeactivate = false
                 panel.isOpaque = false
                 panel.backgroundColor = .clear
-                panel.hasShadow = true
+                panel.hasShadow = false
                 panel.animationBehavior = .none
                 let view = NSHostingView(rootView: label)
                 view.sizingOptions = []
@@ -84,7 +84,9 @@ final class MicrophoneHUD: NSObject {
             }
             let origin = layout.origin(for: style.size, screen: screen.frame,
                                        visible: screen.visibleFrame, safeTop: screen.safeAreaInsets.top)
-            let frame = CGRect(origin: origin, size: style.size)
+            // Keep AppKit's dark window outline off glass. Reserve transparent
+            // space around the capsule for its own soft shadow.
+            let frame = CGRect(origin: origin, size: style.size).insetBy(dx: -16, dy: -16)
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             if !panel.isVisible {
                 panel.alphaValue = animate ? 0 : 1

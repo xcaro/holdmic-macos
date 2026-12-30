@@ -56,7 +56,6 @@ struct HUDStylePicker: View {
             VStack(spacing: 8) {
                 HUDLabel(state: sample, style: style, preview: true)
                     .frame(height: 48)
-                    .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
                 HStack(spacing: 5) {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(selected ? Color(red: 0.48, green: 1, blue: 0.86) : .white.opacity(0.65))
