@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
@@ -14,6 +15,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var playing: NSSound?
     private var tracking = false
     private lazy var settings = SettingsWindow(model: model)
+
+    private lazy var header = NSHostingView(rootView: StatusMenuHeader(model: model))
+    private lazy var permissionItem = command("Enable Input Monitoring…", #selector(permission), "keyboard")
+    private lazy var enableItem = command("Enable HoldMic", #selector(enable), "power")
+    private lazy var unblockItem = command("Unblock", #selector(unblock), "lock.open")
+    private lazy var muteItem = command("Mute", #selector(mute), "mic.slash")
+    private lazy var liveItem = command("Go Live", #selector(openMic), "mic")
+    private lazy var blockItem = command("Block Selected Mics", #selector(block), "lock")
+    private lazy var disableItem = command("Disable and Restore", #selector(disable), "power")
+    private let actionSeparator = NSMenuItem.separator()
+    private let microphoneSection = NSMenuItem.sectionHeader(title: "Microphones")
+    private let emptyItem = NSMenuItem(title: "No microphones found", action: nil, keyEquivalent: "")
+    private var deviceItems = [NSMenuItem]()
 
     init(model: Model) {
         self.model = model
@@ -52,75 +66,122 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             playing?.stop()
             playing = nil
         }
-        if tracking { rebuild() }
+        if tracking { updateMenu() }
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) { rebuild() }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu.items.isEmpty {
+            let status = NSMenuItem(title: "HoldMic", action: nil, keyEquivalent: "")
+            status.isEnabled = false
+            status.view = header
+            emptyItem.isEnabled = false
+            menu.items = [
+                status, .separator(),
+                enableItem, unblockItem, muteItem, liveItem, blockItem, permissionItem, actionSeparator,
+                microphoneSection, emptyItem, .separator(),
+                command("Settings…", #selector(showSettings), "gearshape", key: ","),
+                disableItem,
+                command("Quit and Restore", #selector(quit), "rectangle.portrait.and.arrow.right", key: "q")
+            ]
+        }
+        updateMenu()
+    }
+
     func menuWillOpen(_ menu: NSMenu) { tracking = true }
     func menuDidClose(_ menu: NSMenu) { tracking = false }
 
-    @discardableResult
-    private func add(_ title: String, _ action: Selector? = nil, symbol: String? = nil,
-                     key: String = "") -> NSMenuItem {
+    private func command(_ title: String, _ action: Selector, _ symbol: String? = nil, key: String = "") -> NSMenuItem {
         let row = NSMenuItem(title: title, action: action, keyEquivalent: key)
         row.target = self
-        row.isEnabled = action != nil
-        if let symbol { row.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
-        menu.addItem(row)
+        if let symbol { row.image = menuIcon(symbol) }
+        #if compiler(>=6.4)
+        if #available(macOS 27, *) { row.preferredImageVisibility = .visible }
+        #endif
         return row
     }
 
-    private func rebuild() {
-        menu.removeAllItems()
+    private func menuIcon(_ symbol: String) -> NSImage? {
+        NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+    }
+
+    private func updateMenu() {
+        header.rootView = StatusMenuHeader(model: model)
+        header.setFrameSize(header.fittingSize)
+
         let machine = model.machine
         let snapshot = model.snapshot
-        let state = model.indicator
-        add("HoldMic · \(state.rawValue)").image = icons[state]
-        if case .error(let reasons) = snapshot.audio {
-            for reason in reasons { add(reason) }
-        }
-        for issue in snapshot.restoreIssues { add("Restore pending · \(issue)") }
-        if model.enabled {
-            let shortcut = machine.pressedAt == nil ? model.shortcut.label : model.shortcutStatus
-            add("\(machine.mode.rawValue)   ·   \(shortcut)")
-            if let issue = model.shortcutIssue { add(issue, symbol: "exclamationmark.triangle") }
-            if !model.listening && machine.intent != .blocked {
-                add("Enable Input Monitoring…", #selector(permission), symbol: "keyboard")
-            }
-        }
-        if snapshot.pendingRestores > 0 {
-            add("Waiting to restore \(snapshot.pendingRestores) input(s)")
-        } else if !model.enabled && model.recovering {
-            add("Recovery finished · Enable to resume")
-        }
+        let blocked = machine.intent == .blocked
+        let active = model.enabled && !blocked
+        let hasSelection = !snapshot.selection.names.isEmpty
+        permissionItem.isHidden = !active || model.listening
+        enableItem.isHidden = model.enabled
+        unblockItem.isHidden = !blocked
+        muteItem.isHidden = !active || !hasSelection || machine.target != .live
+        liveItem.isHidden = !active || machine.target == .live || snapshot.controlledInputs.isEmpty
+        blockItem.isHidden = !active || !hasSelection
+        disableItem.isHidden = !active
+        actionSeparator.isHidden = [permissionItem, enableItem, unblockItem, liveItem, muteItem, blockItem]
+            .allSatisfy(\.isHidden)
 
-        menu.addItem(.separator())
-        if !model.enabled {
-            add("Enable HoldMic", #selector(enable), symbol: "power")
-        } else if machine.intent == .blocked {
-            add("Unblock", #selector(unblock), symbol: "lock.open")
-        } else {
-            if !snapshot.selection.names.isEmpty {
-                if machine.target == .live { add("Mute", #selector(mute), symbol: "mic.slash") }
-                else if !snapshot.controlledInputs.isEmpty { add("Go Live", #selector(openMic), symbol: "mic") }
-                add("Block Selected Mics", #selector(block), symbol: "lock")
-            }
-            add("Disable and Restore", #selector(disable), symbol: "power")
-        }
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Microphones to control"))
+        updateMicrophones(snapshot)
+    }
+
+    private func updateMicrophones(_ snapshot: Snapshot) {
         let rows = snapshot.microphones
-        if rows.isEmpty { add("No microphones found") }
-        for mic in rows {
-            let title = ([mic.name] + mic.badges + [mic.detail].compactMap { $0 }).joined(separator: "  ·  ")
-            let row = add(title, #selector(toggleMicrophone(_:)))
-            row.representedObject = mic.id
-            row.isEnabled = model.canToggle(mic)
-            row.state = mic.selected ? .on : .off
+        // Keep native menu items in place while a key is held or a device changes state.
+        if !deviceItems.elementsEqual(rows, by: { $0.representedObject as? String == $1.id }) {
+            for item in deviceItems { menu.removeItem(item) }
+            let first = menu.index(of: microphoneSection) + 1
+            deviceItems = rows.enumerated().map { index, mic in
+                let item = command("", #selector(toggleMicrophone(_:)))
+                item.representedObject = mic.id
+                menu.insertItem(item, at: first + index)
+                return item
+            }
         }
-        menu.addItem(.separator())
-        add("Settings…", #selector(showSettings), symbol: "gearshape", key: ",")
-        add("Quit and Restore", #selector(quit), key: "q")
+        emptyItem.isHidden = !rows.isEmpty
+        for (item, mic) in zip(deviceItems, rows) {
+            let details = mic.badges + [mic.detail].compactMap { $0 }
+            let description = ([mic.name] + details).joined(separator: " · ")
+            item.isEnabled = model.canToggle(mic)
+            item.state = mic.selected ? .on : .off
+            guard item.toolTip != description else { continue }
+            item.toolTip = description
+            item.setAccessibilityLabel(description)
+            switch snapshot.deviceStates[mic.id] {
+            case .live: item.image = menuIcon("mic.fill")
+            case .muted: item.image = menuIcon("mic.slash")
+            case .error: item.image = menuIcon("exclamationmark.triangle")
+            default:
+                let isVirtual = snapshot.inventory.devices.contains { $0.uid == mic.id && $0.isVirtual }
+                item.image = menuIcon(mic.available ? (isVirtual ? "waveform" : "mic") : "exclamationmark.circle")
+            }
+            let name = compactName(mic.name)
+            #if compiler(>=5.10)
+            if #available(macOS 14.4, *) {
+                item.title = name
+                item.subtitle = details.isEmpty ? nil : details.joined(separator: " · ")
+                continue
+            }
+            #endif
+            item.title = ([name] + details).joined(separator: " · ")
+        }
+    }
+
+    // Keep distinguishing suffixes like device numbers, and expose the full name in the tooltip.
+    private func compactName(_ name: String) -> String {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.menuFont(ofSize: 0)]
+        let width: CGFloat = 210
+        guard (name as NSString).size(withAttributes: attributes).width > width else { return name }
+        var count = min(36, name.count - 1)
+        while count > 2 {
+            let suffix = count / 3
+            let candidate = "\(name.prefix(count - suffix))…\(name.suffix(suffix))"
+            if (candidate as NSString).size(withAttributes: attributes).width <= width { return candidate }
+            count -= 1
+        }
+        return name
     }
 
     @objc private func toggleMicrophone(_ row: NSMenuItem) {
