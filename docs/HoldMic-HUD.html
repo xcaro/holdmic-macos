@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HoldMic · HUD Preview</title>
+<style>
+:root {
+  color-scheme: dark;
+  font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mint: #75f2d1; --quiet: #a3a5b4; --line: #ffffff14;
+  background: #101115; color: #f6f6fa;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box }
+body, h1 { margin: 0 }
+button { font: inherit; color: inherit; border: 0; padding: 0; background: none; cursor: pointer; touch-action: manipulation }
+button:focus-visible { outline: 3px solid var(--mint); outline-offset: 3px }
+svg { display: block; width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.defs { position: absolute; width: 0; height: 0 }
+main { width: min(1120px, 93%); margin: auto; padding: clamp(18px, 4vh, 52px) 0 22px }
+header, .controls, .group, .modes, button, h1, .note { display: flex; align-items: center }
+header, .controls { justify-content: space-between; gap: 14px; flex-wrap: wrap }
+h1 { font-size: 24px; font-weight: 680; letter-spacing: -.75px; gap: 11px }
+h1 svg { width: 41px; height: 41px; stroke: none }
+h1 span { color: var(--quiet); font-weight: 480; letter-spacing: -.45px; border-left: 1px solid #ffffff2e; padding-left: 13px; margin-left: 3px; font-size: 21px }
+.group { gap: 10px }
+.modes, #play { padding: 4px; background: #1c1d23; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--line) }
+button { justify-content: center; gap: 7px; font-weight: 540; white-space: nowrap; transition: background-color .16s, color .16s, transform .16s }
+.modes button, #play { min-height: 33px; padding: 0 13px; font-size: 14px; color: #b2b3c1; border-radius: 9px }
+.modes button:hover, #play:hover { color: white; background-color: #ffffff0d }
+.modes button[aria-pressed=true], #play[aria-pressed=true] { color: #fff; background: #383941; box-shadow: 0 1px 4px #0002, inset 0 0 0 1px #ffffff0f }
+#scale button { min-width: 47px; font-variant-numeric: tabular-nums }
+.stage {
+  position: relative; overflow: hidden; border-radius: 24px;
+  height: clamp(420px, calc(100svh - 240px), 615px); margin: 23px 0 20px;
+  isolation: isolate; background: #444474; display: grid;
+  grid-template: repeat(2,1fr) / repeat(2,1fr);
+  --accent: #ff7c87; --deep: #b51c41; --orb: #fa475c; --scale: 1.5;
+}
+#landscape, .stage::after { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.stage::after { content: ""; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff24 }
+.style { position: relative; flex-direction: column; width: 100%; gap: 0; min-width: 0; user-select: none; -webkit-user-select: none }
+.style:focus-visible { outline-offset: -5px; border-radius: 22px }
+.caption {
+  display: flex; align-items: center; gap: 7px; position: absolute; top: calc(50% + 22px * var(--scale));
+  font-size: 14px; font-weight: 590; letter-spacing: -.1px; border-radius: 18px;
+  padding: 6px 10px; background: #10112683; color: white;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: background .2s;
+}
+.caption svg { width: 13px; height: 13px; opacity: .85; margin-left: 1px }
+.style:hover .caption, .style:focus-visible .caption { background: #111424b0 }
+.style:hover .caption svg { opacity: 1 }
+.caption b { font: 650 11px ui-monospace, monospace; opacity: .82; padding-right: 7px; border-right: 1px solid #fff5 }
+.sample { position: relative; top: -18px; pointer-events: none }
+.stage[data-scale="1"] { --scale: 1 }
+.stage[data-state=live] { --accent: #66f6c9; --deep: #006651; --orb: #11bf97 }
+.stage[data-state=blocked] { --accent: #ffce73; --deep: #884703; --orb: #ec9b22 }
+.stage[data-state=error] { --accent: #ffa76f; --deep: #a43e0d; --orb: #e66b25 }
+.hud {
+  position: relative; display: flex; align-items: center;
+  zoom: var(--scale); width: 150px; height: 48px; border-radius: 40px;
+  padding: 0 15px 0 7px; gap: 5px; color: #fff; font-size: 15px;
+  letter-spacing: -.28px; font-weight: 630; text-shadow: 0 1px 3px #0002;
+  transition: opacity .16s ease, transform .24s cubic-bezier(.2,.84,.2,1.12);
+}
+.hidden .hud { opacity: 0; transform: translateY(7px) scale(.945) }
+.emblem {
+  display: grid; place-items: center; flex: none; border-radius: 50%;
+  width: 34px; height: 34px; background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent); transition: color .15s, background-color .15s;
+}
+.emblem svg { grid-area: 1/1; width: 21px; height: 21px; stroke-width: 2.05 }
+.emblem svg, .word span { opacity: 0; transition: opacity .095s ease }
+.word { position: relative; flex: 1; height: 20px }
+.word span { position: absolute; inset: 0; text-align: center; line-height: 20px }
+[data-state=muted] .muted, [data-state=live] .live,
+[data-state=blocked] .blocked, [data-state=error] .error { opacity: 1 }
+.bars { display: flex; gap: 2.6px; align-items: center; color: var(--accent); transition: color .14s }
+.bars i { width: 3px; height: 3px; border-radius: 2px; background: currentColor; transition: height .17s ease }
+[data-state=live] i { height: 13px; animation: wave .73s ease-in-out infinite alternate }
+[data-state=live] i:nth-child(2) { height: 20px; animation-duration: .57s; animation-delay: -.41s }
+[data-state=live] i:last-child { height: 10px; animation-duration: .46s; animation-delay: -.24s }
+@keyframes wave { 0% { transform: scaleY(.5) } 48% { transform: scaleY(1) } 100% { transform: scaleY(.38) } }
+.flat { background: #1a1b22; box-shadow: 0 4px 10px #100f241c }
+.frosted {
+  background: #f6f7ffbc; color: #151a2c; text-shadow: none;
+  -webkit-backdrop-filter: saturate(135%) blur(18px); backdrop-filter: saturate(135%) blur(18px);
+  box-shadow: inset 0 0 0 1px #ffffff82, 0 7px 18px #11152c2e;
+}
+.frosted .emblem { background: #ffffffa8 }
+.frosted .emblem, .frosted .bars { color: var(--deep) }
+.glass {
+  background: linear-gradient(170deg,#ffffff32 0%,#ffffff06 29%,#1710271c 76%,#effaff35), #0b102778;
+  -webkit-backdrop-filter: blur(5px) saturate(165%); backdrop-filter: blur(5px) saturate(165%);
+  box-shadow: 0 5px 16px #10122f40, 0 1px 3px #0a102744, inset 0 1px 3px #ffffff63,
+              inset 0 -1px 4px #e1edff55, inset 1px 0 1px #ffffff30;
+  text-shadow: 0 1px 4px #08091850;
+}
+.glass::before {
+  content: ""; position: absolute; inset: 0; padding: 1.1px; border-radius: inherit;
+  background: linear-gradient(145deg,#fff6 1%,#fff 12%,#fff3 29%,#fff2 49%,#fff9 71%,#fffe 86%,#fff2 97%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.glass .emblem {
+  color: #fff; background: radial-gradient(ellipse at 30% 0%,#ffffff54, transparent 71%),var(--orb);
+  box-shadow: 0 2px 7px #16152933,inset 0 1px 2px #fffd, inset 0 -1px 2px #63042b17;
+}
+.compact { width: 80px; height: 40px; padding: 0 15px; gap: 10px; justify-content: center; background-color: #0b1126ab }
+.compact .emblem { width: 23px; height: 23px; color: var(--accent); background: transparent; box-shadow: none }
+.compact .word { display: none }
+.compact .emblem svg { width: 23px; height: 23px }
+.stage[data-focus] .style { display: none }
+.stage[data-focus] .style.active { display: flex; grid-area: 1/1/-1/-1; justify-content: flex-start }
+.stage[data-focus] .sample { top: 16px; --scale: 1 }
+.stage[data-focus] .caption { top: auto; bottom: 16px; left: 16px; padding: 8px 13px }
+#play { min-width: 108px; height: 44px; padding: 0 16px; border-radius: 13px; color: #f4f4fa }
+#play svg { width: 16px; height: 16px; fill: currentColor; stroke-width: 1.1 }
+#states button { min-height: 36px }
+#states svg { color: #e7e8f3; width: 16px; height: 16px }
+#states [aria-pressed=true] svg { color: var(--key) }
+#talk {
+  min-width: 200px; height: 46px; padding: 0 14px 0 18px;
+  font-size: 15px; gap: 9px; font-weight: 640; border-radius: 14px; color: #0a2922;
+  background: var(--mint); box-shadow: 0 4px 17px #00ffc00d, inset 0 1px 0 #fff7;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+#talk svg { width: 19px; height: 19px }
+#talk:hover { background: #99ffe2 }
+#talk[aria-pressed=true] { transform: scale(.975); background: #4fe0b9 }
+kbd { border-radius: 6px; font: 600 11px -apple-system,sans-serif; color: #194b3e; margin-left: 10px; padding: 3px 7px; border: 1px solid #083d354d; border-bottom-width: 2px }
+.note { gap: 6px; color: var(--quiet); font-size: 13px; margin: 17px 1px 0; line-height: 1.5 }
+.note svg { width: 15px; height: 15px }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+[hidden] { display: none !important }
+@media (max-width: 850px) {
+  header, .controls { justify-content: center; flex-direction: column }
+  .stage { margin: 15px 0; height: clamp(355px, calc(100svh - 336px), 530px) }
+  .note { justify-content: center }
+  #talk { min-width: 190px }
+}
+@media (max-width: 600px) {
+  main { padding-top: 16px; width: 95% }
+  h1 { font-size: 20px }
+  h1 span { font-size: 18px }
+  h1 svg { width: 34px; height: 34px }
+  .stage { --scale: 1; border-radius: 17px }
+  .stage:not([data-focus]) .sample { top: -16px }
+  .caption { font-size: 12px; gap: 4px; padding: 6px 8px; top: calc(50% + 19px) }
+  .caption b { padding-right: 5px }
+  .caption svg { width: 11px; height: 11px }
+  .group { gap: 8px }
+  #scale { display: none }
+  .modes button { gap: 5px; padding: 0 10px; font-size: 13px }
+  #states button { padding: 0 9px }
+  #states svg, kbd, .note svg { display: none }
+  #talk { min-width: 148px }
+  .note { text-align: center; font-size: 12px; padding: 0 8px }
+}
+@media (max-width: 370px) {
+  #states button { padding: 0 6px }
+  .stage:not([data-focus]) .caption svg { display: none }
+  .stage { --scale: .875 }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="defs" aria-hidden="true">
+  <defs>
+    <symbol id="mark" viewBox="0 0 40 40">
+      <rect width="40" height="40" rx="11" fill="#443ef3"/>
+      <path d="M9 17v1a11 11 0 0 0 22 0v-1M20 29v3" stroke="#68f7d6" stroke-width="3.6"/>
+      <rect x="13" y="6" width="14" height="18" rx="7" fill="white"/>
+      <path d="M15.7 14v2m2.2-4v6m2.1-8v10m2.1-7v4m2.2-3v2" stroke="#443ef3" stroke-width="1.25"/>
+    </symbol>
+    <symbol id="mic" viewBox="0 0 24 24">
+      <rect x="7.5" y="1.1" width="9" height="14" rx="4.5" fill="currentColor" stroke="none"/>
+      <path d="M4 10.8a8 8 0 1 0 16 0M12 19v3"/>
+    </symbol>
+    <symbol id="mute" viewBox="0 0 24 24">
+      <path d="M7.8 4a4.5 4.5 0 0 1 8.7 1.6v7.1ZM7.5 10.1v.9a4.5 4.5 0 0 0 4.5 4.3h.7Z" fill="currentColor" stroke="none"/>
+      <path d="M3 3l18 18M4 11a8 8 0 0 0 11.9 7M20 11a8 8 0 0 1-.75 3.4M12 19v3"/>
+    </symbol>
+    <symbol id="lock" viewBox="0 0 24 24">
+      <rect x="4.5" y="9.5" width="15" height="12" rx="2.8" fill="currentColor" stroke="none"/>
+      <path d="M7.5 10V7a4.5 4.5 0 1 1 9 0v3"/>
+    </symbol>
+    <symbol id="warn" viewBox="0 0 24 24">
+      <path d="m10 4-8 14a2 2 0 0 0 2 3h16a2 2 0 0 0 2-3L14 4a2.3 2.3 0 0 0-4 0ZM12 9v4m0 4v.1"/>
+    </symbol>
+    <symbol id="sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4.4"/><path d="M12 1.5V4m0 16v2.5M1.5 12H4m16 0h2.5M4.5 4.5l1.8 1.8m11.4 11.4 1.8 1.8m0-15-1.8 1.8M6.3 17.7l-1.8 1.8"/>
+    </symbol>
+    <symbol id="dusk" viewBox="0 0 24 24">
+      <path d="M6 15a6 6 0 0 1 12 0M12 2v3M3 6l2 2m14 0 2-2M2 16h20M5 20h14"/>
+    </symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M21 14A9.4 9.4 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-6.5 6.5M10 20H4v-6m0 6 6.5-6.5"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="play-icon" viewBox="0 0 24 24"><path d="M6 4q0-2 2-1l13 8q1.5 1 0 2L8 21q-2 1-2-1Z"/></symbol>
+    <symbol id="stop-icon" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2q4 3 9 3v6q-.3 7-9 11-8.7-4-9-11V5q5 0 9-3Zm-4 9 3 3 5-5"/></symbol>
+  </defs>
+</svg>
+<main>
+  <header>
+    <h1><svg aria-hidden="true"><use href="#mark"/></svg>HoldMic <span>HUD Preview</span></h1>
+    <div class="group">
+      <div class="modes" id="scenes" role="group" aria-label="Background scene">
+        <button data-scene="day" aria-pressed="false"><svg><use href="#sun"/></svg>Day</button>
+        <button data-scene="dusk" aria-pressed="true"><svg><use href="#dusk"/></svg>Dusk</button>
+        <button data-scene="night" aria-pressed="false"><svg><use href="#moon"/></svg>Night</button>
+      </div>
+      <div class="modes" id="scale" role="group" aria-label="HUD scale">
+        <button data-size="1" aria-pressed="false">1×</button>
+        <button data-size="1.5" aria-pressed="true">1.5×</button>
+      </div>
+    </div>
+  </header>
+  <section class="stage" id="stage" data-state="muted" data-scale="1.5" aria-label="Compare four HUD styles">
+    <canvas id="landscape" aria-hidden="true"></canvas>
+  </section>
+  <div class="controls">
+    <div class="modes" id="states" role="group" aria-label="Simulated state">
+      <button data-value="muted" style="--key:#ff7c87" aria-pressed="true"><svg><use href="#mute"/></svg>Muted</button>
+      <button data-value="live" style="--key:#66f6c9" aria-pressed="false"><svg><use href="#mic"/></svg>Live</button>
+      <button data-value="blocked" style="--key:#ffce73" aria-pressed="false"><svg><use href="#lock"/></svg>Blocked</button>
+      <button data-value="error" style="--key:#ffa76f" aria-pressed="false"><svg><use href="#warn"/></svg>Error</button>
+    </div>
+    <div class="group">
+      <button id="play" aria-pressed="false"><svg><use href="#play-icon"/></svg><span>Autoplay</span></button>
+      <button id="talk" aria-keyshortcuts="Space" aria-pressed="false"><svg><use href="#mic"/></svg>Hold to talk <kbd>Space</kbd></button>
+    </div>
+  </div>
+  <p class="note"><svg><use href="#shield"/></svg><span>This preview runs without microphone access. Select a style to view it at actual size.</span></p>
+  <div class="sr" id="status" aria-live="polite"></div>
+</main>
+<template id="sample">
+  <button class="style">
+    <span class="sample" aria-hidden="true">
+      <span class="hud">
+        <span class="emblem">
+          <svg class="muted"><use href="#mute"/></svg>
+          <svg class="live"><use href="#mic"/></svg>
+          <svg class="blocked"><use href="#lock"/></svg>
+          <svg class="error"><use href="#warn"/></svg>
+        </span>
+        <span class="word">
+          <span class="muted">Muted</span><span class="live">Live</span>
+          <span class="blocked">Blocked</span><span class="error">Error</span>
+        </span>
+        <span class="bars"><i></i><i></i><i></i></span>
+      </span>
+    </span>
+    <span class="caption"><b></b><span></span><svg><use href="#expand"/></svg></span>
+  </button>
+</template>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const stage = $('#stage');
+const canvas = $('#landscape');
+const talk = $('#talk');
+const play = $('#play');
+
+
+// Layered ridges and their reflection share a horizon in all three scenes.
+const palettes = {
+  day: {
+    sky: ['#469ee6','#91d5fb','#faefe2'], glow: '#fffbcc', sun: '#fffef6',
+    peaks: ['#9bbedc','#74a6ca','#508bb5','#346f97','#20627d','#184865','#0e3450'],
+    haze: '#c7f4ff', water: '#3cc4d2', rim: '#0b3544'
+  },
+  dusk: {
+    sky: ['#42447f','#c98db2','#ffbb8b'], glow: '#ffb467', sun: '#fffae1',
+    peaks: ['#cb8294','#a56990','#765688','#514775','#323563','#21294f','#101a3a'],
+    haze: '#ff99ad', water: '#493477', rim: '#080f29'
+  },
+  night: {
+    sky: ['#080e2a','#1c316b','#817bc0'], glow: '#8abbff', sun: '#e8f8ff',
+    peaks: ['#5567a7','#404e92','#293d7c','#1d3161','#0f234f','#0a1a39','#05132b'],
+    haze: '#87beff', water: '#1a3062', rim: '#03091b'
+  }
+};
+
+function landscape(scene) {
+  const ctx = canvas.getContext('2d', {alpha:false});
+  const density = Math.min(window.devicePixelRatio || 1, 2);
+  const w = canvas.width = Math.round(stage.clientWidth * density);
+  const h = canvas.height = Math.round(stage.clientHeight * density);
+  const p = palettes[scene], night = scene === 'night';
+  const lake = Math.floor(h * .594), cx = w * .5, cy = h * .317;
+  const radius = Math.min(w * .043, h * .05);
+  let seed = 512;
+  function rand() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function glow(x, y, size, color, strength) {
+    const light = ctx.createRadialGradient(x,y,0,x,y,size);
+    light.addColorStop(0, color);
+    light.addColorStop(1, color + '00');
+    ctx.fillStyle = light;
+    ctx.globalAlpha = strength;
+    ctx.fillRect(x-size,y-size,size*2,size*2);
+    ctx.globalAlpha = 1;
+  }
+  function disc(x,y,r,color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill();
+  }
+
+  const sky = ctx.createLinearGradient(0,0,0,lake);
+  p.sky.forEach((color,i) => sky.addColorStop(i * .5, color));
+  ctx.fillStyle = sky;
+  ctx.fillRect(0,0,w,h);
+  ctx.globalCompositeOperation = 'screen';
+  glow(cx,cy,h * .61,p.glow,night ? .24 : .54);
+  glow(cx,cy,radius * 3.6,p.glow,.48);
+  if (scene !== 'day') {
+    for (let i=0; i<(night ? 480 : 95); i++) {
+      const x = rand()*w, y = rand()**1.4 * h * .41;
+      ctx.globalAlpha = (.16 + rand() * .7) * (1 - y / (h * .43));
+      disc(x,y,(.15+rand()**2*.95)*density,'white');
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Thin windswept clouds.
+  for (let i=0; i<24; i++) {
+    const x = rand()*w, y = (.08 + .34*rand())*h;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate((rand() - .5)*.08);
+    ctx.scale(1,.046);
+    glow(0,0,w*(.04+rand()*.19),night ? '#7784bf' : '#ffe3cf',night ? .09 : .18);
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  disc(cx,cy,radius,p.sun);
+  glow(cx,cy,1.8*radius,p.sun,.45);
+  if (!night) {
+    ctx.strokeStyle = '#271d42a0';
+    ctx.lineWidth = 1.1 * density;
+    for (const [dx,dy,s] of [[-2.1,-1.3,5],[-2.5,-1.5,3.5],[-1.8,-1.7,2.9],[-1.3,-1.6,2.4]]) {
+      const x = cx+dx*radius, y = cy+dy*radius, size = density*s;
+      ctx.beginPath();
+      ctx.moveTo(x-size,y-size*.35);
+      ctx.quadraticCurveTo(x-size*.35,y-size*.4,x,y+size*.25);
+      ctx.quadraticCurveTo(x+size*.25,y-size*.35,x+size,y-size*.58);
+      ctx.stroke();
+    }
+  }
+
+  seed = 743;
+  function pine(x, y, size, color) {
+    if (size > 38 * density) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x-size*.008,y-size*.94,size*.016,size);
+      ctx.beginPath();
+      for (const sign of [1,-1]) {
+        let f = 0;
+        while (f < .98) {
+          const dx = (.008+f*.15) * (rand()*.5+.55);
+          const dy = .017+.039*f;
+          const top = y - (1-f)*size;
+          ctx.moveTo(x,top);
+          for (let j=1; j<=9; j++) {
+            const t = j/9;
+            ctx.lineTo(x+sign*size*dx*t,top+size*dy*(t + rand()*.54));
+          }
+          ctx.lineTo(x,top+size*(dy+.05));
+          f += .007+rand()*.018;
+        }
+      }
+      ctx.fill();
+      return;
+    }
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x,y-size);
+    for (const sign of [1,-1]) {
+      for (let j=0; j<17; j++) {
+        const v = (sign === 1 ? j : 16-j)/16;
+        const spread = (.018 + .14*v) * (j%2 ? .45 : .65+rand()*.5);
+        ctx.lineTo(x+sign*size*spread,y-size*(1-v));
+      }
+      if (sign === 1) ctx.lineTo(x,y);
+    }
+    ctx.fill();
+  }
+
+  // Each ridge is a hand-drawn silhouette with finer midpoint detail.
+  function ridge(points, base, amplitude, trees, mist, bottom) {
+    let samples = points.map(y => y*h);
+    while (samples.length < w/2) {
+      const fine = [];
+      for (let i=1; i<samples.length; i++) {
+        fine.push(samples[i-1], (samples[i-1]+samples[i])/2 + (rand()-.5)*amplitude*h);
+      }
+      fine.push(samples.at(-1));
+      samples = fine;
+      amplitude *= .58;
+    }
+    const step = w/(samples.length - 1);
+    ctx.beginPath();
+    ctx.moveTo(0,bottom);
+    samples.forEach((y,i) => ctx.lineTo(i*step,y));
+    ctx.lineTo(w,bottom);
+    ctx.closePath();
+    ctx.fillStyle = base;
+    ctx.fill();
+    if (trees) {
+      for (let i=0; i<samples.length; i++) {
+        const size = trees * h * (.22+rand()**2) * Math.min(1,Math.max(0,(bottom-samples[i])/(trees*h*3)));
+        if (size > 1) pine(i*step,samples[i]+size*.17,size,base);
+      }
+    }
+    if (mist) {
+      const haze = ctx.createLinearGradient(0,lake*.58,0,lake);
+      haze.addColorStop(0,p.haze+'00');
+      haze.addColorStop(1,p.haze);
+      ctx.fillStyle = haze;
+      ctx.globalAlpha = mist;
+      ctx.fillRect(0,0,w,lake);
+      ctx.globalAlpha = 1;
+    }
+  }
+  ridge([.36,.29,.35,.31,.32,.40,.37,.42,.45,.39,.42,.32,.34,.28,.35,.27,.31],p.peaks[0],.075,0,.13,lake);
+  ridge([.33,.25,.32,.38,.34,.41,.47,.43,.49,.47,.43,.45,.38,.42,.32,.36,.29],p.peaks[1],.067,0,.17,lake);
+  ridge([.31,.37,.35,.45,.4,.46,.45,.5,.51,.52,.49,.42,.45,.35,.31,.26,.22],p.peaks[2],.055,0,.15,lake);
+  ridge([.24,.30,.4,.39,.47,.46,.50,.52,.55,.54,.52,.49,.47,.46,.41,.35,.3],p.peaks[3],.046,.007,.11,lake);
+  ridge([.37,.36,.43,.49,.48,.51,.54,.56,.57,.55,.53,.49,.48,.42,.42,.38,.34],p.peaks[4],.025,.014,.12,lake);
+  ridge([.42,.46,.47,.52,.53,.56,.57,.58,.60,.59,.57,.55,.53,.5,.49,.45,.4],p.peaks[5],.019,.027,.075,lake);
+  ridge([.46,.5,.54,.56,.58,.59,.61,.62,.62,.62,.62,.6,.58,.57,.53,.5,.48],p.peaks[6],.012,.045,0,lake);
+
+  // Broken bands of reflected sky across the lake.
+  const reflection = document.createElement('canvas');
+  reflection.width = w;
+  reflection.height = lake;
+  reflection.getContext('2d').drawImage(canvas,0,0);
+  for (let y=lake; y<h; y++) {
+    const depth = (y-lake)/(h-lake);
+    const shift = (rand()-.5)*(.005+.048*depth)*w;
+    const source = lake-1-Math.round(depth*h*.38 + rand()*depth*9);
+    ctx.drawImage(reflection,0,source,w,1,shift - w*.032,y,w*1.064,1);
+  }
+  const water = ctx.createLinearGradient(0,lake,0,h);
+  water.addColorStop(0,p.water+'22');
+  water.addColorStop(.6,p.water+'63');
+  water.addColorStop(1,p.rim+'a8');
+  ctx.fillStyle = water;
+  ctx.fillRect(0,lake,w,h-lake);
+  for (let i=0; i<3200; i++) {
+    const depth = rand(), glint = i < 400;
+    const x = glint ? cx+(rand()+rand()-1)*radius*(1+depth*2.1) : rand()*w;
+    ctx.globalAlpha = (glint ? .54 : .16)*rand()*(1-depth*.42);
+    ctx.fillStyle = glint ? p.sun : (rand() < .5 ? p.haze : p.rim);
+    ctx.fillRect(x,lake+depth*(h-lake),density*(1+rand()*depth*22),density*(.3+.82*depth));
+  }
+  ctx.globalAlpha = 1;
+  ridge([.73,.82,.9,.96,1.03,1.1,1.1,1.1,1.1,1.1,1.1,1.02,.97,.92,.9,.83,.74],p.peaks[6],.043,.081,0,h);
+  ridge([.79,.89,.96,1.01,1.09,1.16,1.2,1.16,1.18,1.2,1.2,1.17,1.08,1.03,.97,.93,.80],p.rim,.066,.14,0,h);
+  for (const [x,y,size] of [[.014,.86,.31],[.064,.92,.22],[.094,.97,.23],[.977,.89,.34],[.923,.98,.22],[.89,.98,.13]]) {
+    pine(x*w,y*h,size*h,p.rim);
+  }
+}
+
+
+const guide = $('.note span').textContent;
+const variants = [
+  ['Flat','flat'], ['Frosted Glass','frosted'],
+  ['Liquid Glass','glass'], ['Compact Glass','glass compact']
+];
+function selectButton(group, selected) {
+  for (const button of group.children) {
+    button.setAttribute('aria-pressed', button === selected);
+  }
+}
+let activeStyle = null;
+function zoom(button) {
+  if (activeStyle) {
+    activeStyle.classList.remove('active');
+    activeStyle.querySelector('use[href="#close"]').setAttribute('href','#expand');
+    activeStyle.setAttribute('aria-label','Preview ' + activeStyle.title);
+    stage.removeAttribute('data-focus');
+    activeStyle = null;
+    if (!playing && !held) autoplay(false);
+    $('#scale').hidden = false;
+    $('.note span').textContent = guide;
+  } else {
+    activeStyle = button;
+    activeStyle.classList.add('active');
+    activeStyle.querySelector('use[href="#expand"]').setAttribute('href','#close');
+    activeStyle.setAttribute('aria-label','Back to all four styles');
+    stage.dataset.focus = button.title;
+    $('#scale').hidden = true;
+    $('.note span').textContent = 'Preview at 1× scale. Release the key to see the HUD hide automatically. Press Esc to return.';
+  }
+}
+variants.forEach(([name, design], idx) => {
+  const node = $('#sample').content.firstElementChild.cloneNode(true);
+  node.querySelector('.hud').className = 'hud ' + design;
+  node.querySelector('.caption b').textContent = 'ABCD'[idx];
+  node.querySelector('.caption span').textContent = name;
+  node.title = name;
+  node.setAttribute('aria-label','Preview ' + name);
+  node.onclick = () => zoom(node);
+  stage.append(node);
+});
+
+let scene = 'dusk';
+for (const button of $('#scenes').children) {
+  button.onclick = () => {
+    selectButton($('#scenes'),button);
+    scene = button.dataset.scene;
+    landscape(scene);
+  };
+}
+for (const button of $('#scale').children) {
+  button.onclick = () => {
+    selectButton($('#scale'),button);
+    stage.dataset.scale = button.dataset.size;
+  };
+}
+let pendingResize;
+new ResizeObserver(() => {
+  cancelAnimationFrame(pendingResize);
+  pendingResize = requestAnimationFrame(() => landscape(scene));
+}).observe(stage);
+
+let chosen = 'muted', playing = false, held = false, timer;
+function show(value) {
+  stage.classList.toggle('hidden', !value);
+  if (value) stage.dataset.state = value;
+  const selected = $('#states [data-value="' + value + '"]');
+  selectButton($('#states'), selected);
+  $('#status').textContent = selected?.textContent || 'HUD hidden';
+}
+function autoplay(on) {
+  clearTimeout(timer);
+  playing = on;
+  play.setAttribute('aria-pressed', on);
+  play.querySelector('use').setAttribute('href',on ? '#stop-icon' : '#play-icon');
+  play.querySelector('span').textContent = on ? 'Stop' : 'Autoplay';
+  if (!on) return show(chosen);
+  const sequence = [['live',2250], ['muted',1000], [null,840]];
+  let idx = 0;
+  function next() {
+    const [value, duration] = sequence[idx++ % sequence.length];
+    show(value);
+    timer = setTimeout(next, duration);
+  }
+  next();
+}
+function hold(on) {
+  if (held === on) return;
+  if (on) chosen = 'muted';
+  if (playing) autoplay(false);
+  held = on;
+  talk.setAttribute('aria-pressed', on);
+  clearTimeout(timer);
+  if (on) show('live');
+  else {
+    timer = setTimeout(() => {
+      show('muted');
+      if (activeStyle) timer = setTimeout(() => show(null), 1000);
+    }, 150);
+  }
+}
+play.onclick = () => { hold(false); autoplay(!playing) };
+for (const button of $('#states').children) {
+  button.onclick = () => {
+    hold(false);
+    chosen = button.dataset.value;
+    autoplay(false);
+  };
+}
+talk.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  talk.setPointerCapture(event.pointerId);
+  hold(true);
+};
+talk.onlostpointercapture = talk.onpointercancel = talk.onpointerup = () => hold(false);
+talk.oncontextmenu = event => event.preventDefault();
+window.addEventListener('keydown', event => {
+  if (event.code === 'Escape') {
+    hold(false);
+    autoplay(false);
+    if (activeStyle) zoom(activeStyle);
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.code === 'Space' || (event.key === 'Enter' && event.target === talk)) {
+    event.preventDefault();
+    if (!event.repeat) hold(true);
+  }
+});
+window.addEventListener('keyup', event => {
+  if (event.code === 'Space' || event.key === 'Enter') hold(false);
+});
+window.addEventListener('blur', () => hold(false));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hold(false); autoplay(false) }
+});
+</script>
+</body>
+</html>
