@@ -66,7 +66,7 @@ final class IndicatorTests: XCTestCase {
             let image = state.statusImage
             XCTAssertEqual(image.size, bounds.size, state.rawValue)
             XCTAssertEqual(image.alignmentRect, bounds, state.rawValue)
-            XCTAssertEqual(image.isTemplate, state != .muted, state.rawValue)
+            XCTAssertEqual(image.isTemplate, state != .muted && state != .standby, state.rawValue)
             let data = try XCTUnwrap(image.tiffRepresentation)
             let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
             let visible = (0..<bitmap.pixelsWide).contains { x in
@@ -76,6 +76,23 @@ final class IndicatorTests: XCTestCase {
             }
             XCTAssertTrue(visible, state.rawValue)
         }
+    }
+
+    func testPushToTalkShowsMutedBadgeAtRestAndAfterConfirmedRelease() throws {
+        var machine = TalkMachine(mode: .pushToTalk)
+        func image(_ audio: AudioState) throws -> Data {
+            try XCTUnwrap(Indicator(intent: machine.intent, observed: audio).statusImage.tiffRepresentation)
+        }
+        let muted = try XCTUnwrap(Indicator.muted.statusImage.tiffRepresentation)
+        XCTAssertEqual(try image(.muted), muted)
+        machine.handle(.down, now: 0)
+        machine.handle(.up, now: 1, delay: 0.15)
+        XCTAssertNotEqual(try image(.live), muted)
+        machine.handle(.timer, now: 1.2)
+        XCTAssertEqual(machine.intent, .standby)
+        XCTAssertNotEqual(try image(.live), muted)
+        XCTAssertNotEqual(try image(.error(["Unconfirmed"])), muted)
+        XCTAssertEqual(try image(.muted), muted)
     }
 
     func testMutedBadgeRendersBothRedBackgroundAndWhiteGlyph() throws {

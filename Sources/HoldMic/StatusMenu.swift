@@ -67,7 +67,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let machine = model.machine
         let snapshot = model.snapshot
         let state = model.indicator
-        add("HoldMic · \(state.rawValue)", symbol: state.symbol)
+        add("HoldMic · \(state.rawValue)").image = icons[state]
         if case .error(let reasons) = snapshot.audio {
             for reason in reasons { add(reason) }
         }
