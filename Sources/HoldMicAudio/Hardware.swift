@@ -81,9 +81,10 @@ struct Property: Hashable {
 
 public final class Hardware {
     static let devices = Property(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDevices)
-    // Only mic-inspect needs the system default for its diagnostic marker.
+    static let defaultInput = Property(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice)
+
     public var defaultInputObject: AudioObjectID? {
-        try? Property(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice).word()
+        try? Self.defaultInput.word()
     }
 
     public init() {}
@@ -107,6 +108,7 @@ public final class Hardware {
     public func inventory() -> Inventory {
         var inputs = [InputDevice]()
         var issues = [String]()
+        let defaultID = defaultInputObject
         do {
             let objects = try Self.devices.buffer { data, bytes -> [AudioObjectID] in
                 guard bytes % 4 == 0 else { throw HardwareError("Incomplete device list") }
@@ -127,8 +129,11 @@ public final class Hardware {
                         Property(id, kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput, channel).writable ||
                         Property(id, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeInput, channel).writable
                     }
+                    // Optional display metadata must never exclude an otherwise usable input.
+                    let transport = try? Property(id, kAudioDevicePropertyTransportType).word()
                     inputs.append(InputDevice(object: id, uid: uid, name: name, channels: count,
-                                              supportsControl: supported))
+                                              supportsControl: supported, isDefault: id == defaultID,
+                                              isVirtual: transport == kAudioDeviceTransportTypeVirtual))
                 } catch { issues.append(error.localizedDescription) }
             }
         } catch { issues.append(error.localizedDescription) }

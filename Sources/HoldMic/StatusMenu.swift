@@ -93,7 +93,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let rows = snapshot.microphones
         if rows.isEmpty { add("No microphones found") }
         for mic in rows {
-            let title = mic.name + (mic.detail.map { "  ·  " + $0 } ?? "")
+            let title = ([mic.name] + mic.badges + [mic.detail].compactMap { $0 }).joined(separator: "  ·  ")
             let row = add(title, #selector(toggleMicrophone(_:)))
             row.representedObject = mic.id
             row.isEnabled = model.canToggle(mic)

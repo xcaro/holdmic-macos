@@ -7,6 +7,18 @@ func input(_ object: UInt32, channels: UInt32 = 1, supportsControl: Bool = true)
 }
 
 final class SelectionTests: XCTestCase {
+    func testDefaultAndVirtualMetadataNeverChangeControlSelection() {
+        let virtual = InputDevice(object: 2, uid: "uid2", name: "Mic 2", channels: 2,
+                                  supportsControl: true, isDefault: true, isVirtual: true)
+        let current = Inventory(devices: [input(1), virtual])
+        XCTAssertNotEqual(current, Inventory(devices: [input(1), input(2, channels: 2)]))
+        var selection = Selection(names: ["uid1": "Mic 1"])
+        XCTAssertTrue(selection.disconnected(in: current).isEmpty)
+        XCTAssertEqual(selection.uids, ["uid1"])
+        selection.set("uid2", controlled: true, in: current)
+        XCTAssertEqual(selection.uids, ["uid1", "uid2"])
+    }
+
     func testOnlyExplicitChoicesAreControlled() {
         let inventory = Inventory(devices: [input(3, supportsControl: false), input(1), input(2)])
         var selection = Selection()

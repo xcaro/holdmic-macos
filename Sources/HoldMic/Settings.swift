@@ -53,9 +53,16 @@ private struct SettingsView: View {
                     if rows.isEmpty { Text("No microphones found").foregroundStyle(.secondary) }
                     ForEach(rows) { mic in
                         Toggle(isOn: Binding(get: { mic.selected }, set: { model.setControlled(mic, $0) })) {
-                            HStack {
-                                Text(mic.name)
-                                Spacer()
+                            HStack(spacing: 6) {
+                                Text(mic.name).lineLimit(2).truncationMode(.middle)
+                                ForEach(mic.badges, id: \.self) { badge in
+                                    Text(badge)
+                                        .font(.caption.weight(.medium))
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(.quaternary, in: Capsule())
+                                        .fixedSize()
+                                }
+                                Spacer(minLength: 4)
                                 if let detail = mic.detail {
                                     Text(detail).foregroundStyle(.secondary).font(.callout)
                                 }
