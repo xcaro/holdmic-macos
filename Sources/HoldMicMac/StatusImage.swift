@@ -5,10 +5,13 @@ public extension Indicator {
     // Keep one alignment rect so toggling cannot move neighboring menu items.
     var statusImage: NSImage {
         let size = NSSize(width: 18, height: 18)
-        guard let symbol = NSImage(systemSymbolName: symbol, accessibilityDescription: rawValue) else {
+        // Push to Talk rests in Standby after mute is confirmed. Keep its
+        // distinct label, but show the same closed mic as an explicit mute.
+        let icon: Indicator = self == .standby ? .muted : self
+        guard let symbol = NSImage(systemSymbolName: icon.symbol, accessibilityDescription: rawValue) else {
             return NSImage(size: size)
         }
-        if self == .muted {
+        if icon == .muted {
             // The white slash stays legible against the same red on either menu bar.
             let style = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
                 .applying(.init(paletteColors: [.white]))
