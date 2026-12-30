@@ -1,0 +1,54 @@
+import Foundation
+import XCTest
+import HoldMicCore
+import HoldMicMac
+
+final class AudioSessionTests: XCTestCase {
+    // Exercise real HAL enumeration, listener registration and queue handoff
+    // without selecting any input, starting capture, or changing controls.
+    func testPassiveSessionWithEmptyJournal() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["system-input", "old-fallback"], forKey: "inputPriority")
+        let session = try AudioSession(folder: folder, defaults: defaults)
+        XCTAssertFalse(session.needsRecovery)
+        let received = expectation(description: "Initial inventory")
+        session.start(target: .restore) { result in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertTrue(result.selection.uids.isEmpty)
+            XCTAssertEqual(result.pendingRestores, 0)
+            XCTAssertTrue(result.restoreIssues.isEmpty)
+            XCTAssertEqual(result.audio, result.inventory.issues.isEmpty ? .disabled : .error(result.inventory.issues))
+            received.fulfill()
+        }
+        wait(for: [received], timeout: 5)
+        session.stopAndRestore()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testOfflineSelectionIsLoadedAndLastDeselectPersistsWhileDisabled() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["offline": "USB microphone"], forKey: "controlledInputs")
+        let session = try AudioSession(folder: folder, defaults: defaults)
+        let changed = expectation(description: "Selection cleared")
+        var loaded = false
+        session.start(target: .restore) { snapshot in
+            if !loaded {
+                XCTAssertEqual(snapshot.selection.names, ["offline": "USB microphone"])
+                loaded = true
+                session.setControlled("offline", false)
+            } else if snapshot.selection.uids.isEmpty {
+                changed.fulfill()
+            }
+        }
+        wait(for: [changed], timeout: 5)
+        session.stopAndRestore()
+        XCTAssertEqual(defaults.dictionary(forKey: "controlledInputs")?.count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+}

@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+./Scripts/swiftpm build -c release --product HoldMic
+bin="$(./Scripts/swiftpm build -c release --show-bin-path)"
+app="$PWD/dist/HoldMic.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+plutil -lint Resources/Info.plist
+cp Resources/Info.plist "$app/Contents/Info.plist"
+cp Resources/HoldMic.icns "$app/Contents/Resources/"
+cp "$bin/HoldMic" "$app/Contents/MacOS/HoldMic"
+codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --identifier app.holdmic.HoldMic "$app"
+codesign --verify --strict "$app"
+# Refresh Finder's cached icon when rebuilding an existing bundle in place.
+touch "$app"
+printf '%s\n' "$app"
