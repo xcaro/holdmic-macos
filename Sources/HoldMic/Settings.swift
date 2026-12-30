@@ -91,6 +91,10 @@ private struct SettingsView: View {
                     .disabled(model.machine.mode != .pushToTalk)
                 }
 
+                Section("Feedback") {
+                    Toggle("Show microphone status on screen", isOn: $model.showHUD)
+                }
+
                 Section("Global shortcut") {
                     HStack {
                         Text(monitor == nil ? model.shortcut.label : "Press keys or Esc to cancel")

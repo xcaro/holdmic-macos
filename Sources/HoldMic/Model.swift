@@ -61,6 +61,12 @@ final class Model: ObservableObject {
     @Published private(set) var shortcutIssue: String?
     @Published private(set) var shortcut = Shortcut.rightOption
     @Published private(set) var onlyWhenAlone = true
+    @Published var showHUD = true {
+        didSet {
+            defaults.set(showHUD, forKey: "showHUD")
+            changed()
+        }
+    }
     @Published var delay: TimeInterval = 0.15 {
         didSet { defaults.set(delay, forKey: "releaseDelay") }
     }
@@ -100,6 +106,7 @@ final class Model: ObservableObject {
         keys.shortcut = shortcut
         onlyWhenAlone = defaults.object(forKey: "onlyWhenAlone") as? Bool ?? true
         keys.onlyWhenAlone = onlyWhenAlone
+        showHUD = defaults.object(forKey: "showHUD") as? Bool ?? true
         if defaults.object(forKey: "releaseDelay") != nil {
             delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
         }
