@@ -37,9 +37,13 @@ private struct SettingsView: View {
                     .frame(width: 56, height: 56)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Label(model.indicator.rawValue, systemImage: model.indicator.symbol)
-                        .font(.title3.bold())
-                        .foregroundStyle(model.indicator == .error ? Color.orange : Color.primary)
+                    Label {
+                        Text(model.indicator.rawValue)
+                    } icon: {
+                        Image(nsImage: model.indicator.statusImage(style: model.menuBarStyle))
+                    }
+                    .font(.title3.bold())
+                    .foregroundStyle(model.indicator == .error ? Color.orange : Color.primary)
                     Text(model.snapshot.selectionSummary)
                         .lineLimit(1).foregroundStyle(.secondary)
                 }
@@ -102,6 +106,10 @@ private struct SettingsView: View {
                 Section("Feedback") {
                     Toggle("Show microphone status on screen", isOn: $model.showHUD)
                     Toggle("Play a sound when the mic opens or mutes", isOn: $model.playSounds)
+                }
+
+                Section("Menu bar icon") {
+                    MenuBarStylePicker(selection: $model.menuBarStyle)
                 }
 
                 Section("Startup") {

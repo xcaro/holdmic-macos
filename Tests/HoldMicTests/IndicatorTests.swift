@@ -60,21 +60,30 @@ final class IndicatorTests: XCTestCase {
         XCTAssertNil(MicrophoneFeedback(machine: machine, confirmedTarget: .restore, audio: .disabled))
     }
 
-    func testAllStatusImagesShareOneFrameAndRender() throws {
-        let bounds = NSRect(x: 0, y: 0, width: 18, height: 18)
-        for state in Indicator.allCases {
-            let image = state.statusImage
-            XCTAssertEqual(image.size, bounds.size, state.rawValue)
-            XCTAssertEqual(image.alignmentRect, bounds, state.rawValue)
-            XCTAssertEqual(image.isTemplate, state != .muted && state != .standby, state.rawValue)
-            let data = try XCTUnwrap(image.tiffRepresentation)
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
-            let visible = (0..<bitmap.pixelsWide).contains { x in
-                (0..<bitmap.pixelsHigh).contains { y in
-                    (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5
+    func testEveryStyleKeepsItsFrameAndRendersAllStatesInBothAppearances() throws {
+        for style in MenuBarStyle.allCases {
+            let bounds = NSRect(origin: .zero, size: style.size)
+            for dark in [false, true] {
+                var images: [Indicator: Data] = [:]
+                for state in Indicator.allCases {
+                    let image = state.statusImage(style: style, dark: dark)
+                    XCTAssertEqual(image.size, bounds.size)
+                    XCTAssertEqual(image.alignmentRect, bounds)
+                    XCTAssertFalse(image.isTemplate)
+                    XCTAssertEqual(image.accessibilityDescription, state.rawValue)
+                    let data = try XCTUnwrap(image.tiffRepresentation)
+                    let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+                    let visible = (0..<bitmap.pixelsWide).contains { x in
+                        (0..<bitmap.pixelsHigh).contains { y in
+                            (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5
+                        }
+                    }
+                    XCTAssertTrue(visible, "\(style.title) / \(state.rawValue)")
+                    images[state] = data
                 }
+                XCTAssertEqual(images[.standby], images[.muted])
+                XCTAssertEqual(Set(images.values).count, Indicator.allCases.count - 1, style.title)
             }
-            XCTAssertTrue(visible, state.rawValue)
         }
     }
 
@@ -95,22 +104,29 @@ final class IndicatorTests: XCTestCase {
         XCTAssertEqual(try image(.muted), muted)
     }
 
-    func testMutedBadgeRendersBothRedBackgroundAndWhiteGlyph() throws {
-        let data = try XCTUnwrap(Indicator.muted.statusImage.tiffRepresentation)
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
-        var red = 0
-        var white = 0
-        for y in 0..<bitmap.pixelsHigh {
-            for x in 0..<bitmap.pixelsWide {
-                let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                guard color.alphaComponent > 0.9 else { continue }
-                if color.redComponent > 0.75 && color.greenComponent < 0.3 { red += 1 }
-                if min(color.redComponent, color.greenComponent, color.blueComponent) > 0.8 { white += 1 }
+    func testLiveAndMutedAccentsStayDistinctOnLightAndDarkBars() throws {
+        for style in MenuBarStyle.allCases {
+            for state in [Indicator.live, .muted] {
+                var variants: [Data] = []
+                for dark in [false, true] {
+                    let image = state.statusImage(style: style, dark: dark)
+                    let data = try XCTUnwrap(image.tiffRepresentation)
+                    variants.append(data)
+                    let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+                    var accentPixels = 0
+                    for y in 0..<bitmap.pixelsHigh {
+                        for x in 0..<bitmap.pixelsWide {
+                            let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                            guard color.alphaComponent > 0.8 else { continue }
+                            let difference = color.greenComponent - color.redComponent
+                            if state == .live ? difference > 0.25 : difference < -0.25 { accentPixels += 1 }
+                        }
+                    }
+                    XCTAssertGreaterThan(accentPixels, 10, style.title)
+                }
+                XCTAssertNotEqual(variants.first, variants.last)
             }
         }
-        let pixels = bitmap.pixelsWide * bitmap.pixelsHigh
-        XCTAssertGreaterThan(red, pixels / 3)
-        XCTAssertGreaterThan(white, pixels / 20)
     }
 
     func testMenuSymbolsExistInAppKit() {
