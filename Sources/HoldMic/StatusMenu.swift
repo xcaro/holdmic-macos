@@ -41,7 +41,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.toolTip = label
         item.button?.setAccessibilityLabel(label)
         let feedback = model.presentation.feedback
-        hud.update(model.showHUD ? feedback : nil)
+        hud.update(model.showHUD ? feedback : nil, style: model.hudStyle)
         if let sound = sounds.next(feedback, enabled: model.playSounds) {
             playing?.stop()
             playing = sound

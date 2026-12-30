@@ -72,6 +72,12 @@ final class Model: ObservableObject {
             changed()
         }
     }
+    @Published var hudStyle = HUDStyle.load(from: .standard) {
+        didSet {
+            hudStyle.save(to: defaults)
+            changed()
+        }
+    }
     @Published var showHUD = true {
         didSet {
             defaults.set(showHUD, forKey: "showHUD")

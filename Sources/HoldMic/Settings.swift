@@ -108,6 +108,10 @@ private struct SettingsView: View {
                     Toggle("Play a sound when the mic opens or mutes", isOn: $model.playSounds)
                 }
 
+                Section("HUD style") {
+                    HUDStylePicker(selection: $model.hudStyle)
+                }
+
                 Section("Menu bar icon") {
                     MenuBarStylePicker(selection: $model.menuBarStyle)
                 }
