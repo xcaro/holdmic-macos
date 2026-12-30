@@ -2,7 +2,7 @@ import AppKit
 import HoldMicCore
 
 public enum MenuBarStyle: String, CaseIterable {
-    case cornerDot, sideDot, circle, rounded, underline, badge
+    case cornerDot, sideDot, circle, rounded, underline, badge, outline
 
     public static let defaultStyle = Self.cornerDot
 
@@ -14,6 +14,7 @@ public enum MenuBarStyle: String, CaseIterable {
         case .rounded: return "Rounded"
         case .underline: return "Underline"
         case .badge: return "Badge"
+        case .outline: return "Outline"
         }
     }
 
@@ -66,9 +67,9 @@ private extension Indicator {
 
     func drawStatus(in context: CGContext, style: MenuBarStyle, dark: Bool) {
         let ink = NSColor(rgb: dark ? 0xF8FAFE : 0x192130)
-        let contrast = dark ? NSColor(rgb: 0x112028) : NSColor.white
         let color = accent(dark: dark)
-        let tone = color ?? ink.withAlphaComponent(0.15)
+        // Dark menu bars use brighter accents. Deepen fills to keep white symbols legible.
+        let background = color?.blended(withFraction: dark ? 0.3 : 0, of: .black) ?? .systemGray
 
         func glyph(_ height: CGFloat, _ color: NSColor, x: CGFloat = 0, y: CGFloat = 0) {
             if self == .muted || self == .live || self == .idle {
@@ -104,9 +105,9 @@ private extension Indicator {
             glyph(18, ink, x: badge ? -2.5 : -1.5)
             context.restoreGState()
             if let color {
-                color.setFill()
+                (badge ? background : color).setFill()
                 context.fillEllipse(in: dot)
-                if badge { drawMark(in: context, at: CGPoint(x: dot.midX, y: dot.midY), ink: contrast) }
+                if badge { drawMark(in: context, at: CGPoint(x: dot.midX, y: dot.midY), ink: .white) }
             }
         case .sideDot:
             glyph(18, ink, x: -4.5)
@@ -120,14 +121,14 @@ private extension Indicator {
                 context.strokeEllipse(in: dot.insetBy(dx: 0.75, dy: 0.75))
             }
         case .circle:
-            tone.setFill()
+            background.setFill()
             context.fillEllipse(in: CGRect(x: -9, y: -9, width: 18, height: 18))
-            glyph(14, color == nil ? ink : contrast)
+            glyph(14, .white)
         case .rounded:
-            tone.setFill()
+            background.setFill()
             NSBezierPath(roundedRect: CGRect(x: -12.5, y: -9, width: 25, height: 18),
                          xRadius: 5.5, yRadius: 5.5).fill()
-            glyph(15, color == nil ? ink : contrast)
+            glyph(15, .white)
         case .underline:
             glyph(16, ink, y: 2)
             if let color {
@@ -135,7 +136,33 @@ private extension Indicator {
                 NSBezierPath(roundedRect: CGRect(x: -6, y: -9.5, width: 12, height: 2.5),
                              xRadius: 1.25, yRadius: 1.25).fill()
             }
+        case .outline:
+            switch self {
+            case .live: drawOutline(in: context, color: NSColor(rgb: dark ? 0x52D88F : 0x087E43))
+            case .muted: drawOutline(in: context, color: NSColor(rgb: dark ? 0xFF827E : 0xCC352F))
+            default: glyph(18, color ?? ink)
+            }
         }
+    }
+
+    func drawOutline(in context: CGContext, color: NSColor) {
+        color.setStroke()
+        context.setLineWidth(1.4)
+        context.setLineCap(.round)
+        let capsule = CGRect(x: -3, y: -2.5, width: 6, height: 9.8)
+        context.addPath(CGPath(roundedRect: capsule, cornerWidth: 3, cornerHeight: 3, transform: nil))
+        context.move(to: CGPoint(x: -5.3, y: 0.5))
+        context.addArc(center: CGPoint(x: 0, y: 0.5), radius: 5.3,
+                       startAngle: .pi, endAngle: 2 * .pi, clockwise: false)
+        context.move(to: CGPoint(x: 0, y: -4.8))
+        context.addLine(to: CGPoint(x: 0, y: -7.3))
+        context.move(to: CGPoint(x: -2.4, y: -7.3))
+        context.addLine(to: CGPoint(x: 2.4, y: -7.3))
+        if self == .muted {
+            context.move(to: CGPoint(x: -7.3, y: 7.3))
+            context.addLine(to: CGPoint(x: 7.3, y: -7.3))
+        }
+        context.strokePath()
     }
 
     // The same capsule and rounded cradle as the app icon, drawn on a 16 pt grid.
