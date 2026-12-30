@@ -2,7 +2,7 @@
 /// difference between ordinary mute and a newly requested block.
 public struct MicrophoneFeedback: Equatable {
     public let state: Indicator
-    public let persistent: Bool
+    public private(set) var persistent: Bool
 
     public init?(machine: TalkMachine, confirmedTarget: Target, audio: AudioState) {
         guard machine.target == confirmedTarget else { return nil }
@@ -18,5 +18,13 @@ public struct MicrophoneFeedback: Equatable {
             state = status
             persistent = false
         }
+    }
+
+    public func forHUD(enabled: Bool, alwaysShowWhileLive: Bool) -> Self? {
+        guard enabled else { return nil }
+        guard alwaysShowWhileLive, state == .live else { return self }
+        var result = self
+        result.persistent = true
+        return result
     }
 }

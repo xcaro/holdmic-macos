@@ -105,6 +105,8 @@ private struct SettingsView: View {
 
                 Section("Feedback") {
                     Toggle("Show microphone status on screen", isOn: $model.showHUD)
+                    Toggle("Always show HUD while live", isOn: $model.alwaysShowHUDWhileLive)
+                        .disabled(!model.showHUD)
                     Toggle("Play a sound when the mic opens or mutes", isOn: $model.playSounds)
                 }
 

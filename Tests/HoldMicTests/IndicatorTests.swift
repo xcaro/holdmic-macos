@@ -169,6 +169,46 @@ final class IndicatorTests: XCTestCase {
         XCTAssertEqual(cue(.blocked, .noDevice)?.state, .noDevice)
     }
 
+    func testAlwaysShowHUDCanChangeDuringLiveWithoutAnotherMicEvent() throws {
+        for mode in Mode.allCases {
+            var machine = TalkMachine(mode: mode)
+            machine.handle(.open, now: 0)
+            let cue = try XCTUnwrap(MicrophoneFeedback(machine: machine, confirmedTarget: .live, audio: .live))
+            XCTAssertFalse(cue.persistent)
+            let pinned = try XCTUnwrap(cue.forHUD(enabled: true, alwaysShowWhileLive: true))
+            XCTAssertEqual(pinned.state, .live)
+            XCTAssertTrue(pinned.persistent)
+            XCTAssertNil(cue.forHUD(enabled: false, alwaysShowWhileLive: true))
+            XCTAssertEqual(cue.forHUD(enabled: true, alwaysShowWhileLive: false)?.persistent, false)
+        }
+    }
+
+    func testAlwaysShowHUDOnlyExtendsConfirmedLiveFeedback() {
+        for mode in Mode.allCases {
+            var machine = TalkMachine(mode: mode)
+            func hud(_ audio: AudioState, alwaysShow: Bool = true) -> MicrophoneFeedback? {
+                MicrophoneFeedback(machine: machine, confirmedTarget: machine.target, audio: audio)?
+                    .forHUD(enabled: true, alwaysShowWhileLive: alwaysShow)
+            }
+            machine.handle(.down, now: 0)
+            if mode == .pushToMute {
+                XCTAssertEqual(hud(.muted)?.persistent, true)
+            } else {
+                XCTAssertEqual(hud(.live)?.persistent, true)
+            }
+            machine.handle(.up, now: 1, delay: 0.15)
+            XCTAssertEqual(hud(.live)?.persistent, true)
+            XCTAssertEqual(hud(.live, alwaysShow: false)?.persistent, mode == .pushToTalk)
+            XCTAssertEqual(hud(.muted)?.persistent, false)
+            XCTAssertEqual(hud(.error(["USB"]))?.persistent, false)
+            XCTAssertEqual(hud(.noDevice)?.persistent, false)
+            machine.handle(.mute, now: 2)
+            XCTAssertEqual(hud(.muted)?.persistent, false)
+            machine.handle(.block, now: 3)
+            XCTAssertEqual(hud(.muted)?.persistent, false)
+        }
+    }
+
     func testFeedbackPersistsDuringPushToMuteAndHidesWhenDisabled() {
         var machine = TalkMachine(mode: .pushToMute)
         machine.handle(.down, now: 1)

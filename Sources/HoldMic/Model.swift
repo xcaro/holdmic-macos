@@ -90,6 +90,12 @@ final class Model: ObservableObject {
             changed()
         }
     }
+    @Published var alwaysShowHUDWhileLive = false {
+        didSet {
+            defaults.set(alwaysShowHUDWhileLive, forKey: "alwaysShowHUDWhileLive")
+            changed()
+        }
+    }
     @Published var playSounds = false {
         didSet {
             defaults.set(playSounds, forKey: "playSounds")
@@ -138,6 +144,7 @@ final class Model: ObservableObject {
             menuBarStyle = style
         }
         showHUD = defaults.object(forKey: "showHUD") as? Bool ?? true
+        alwaysShowHUDWhileLive = defaults.bool(forKey: "alwaysShowHUDWhileLive")
         playSounds = defaults.bool(forKey: "playSounds")
         if defaults.object(forKey: "releaseDelay") != nil {
             delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
