@@ -8,6 +8,7 @@ final class MicrophoneHUD: NSObject {
     private var panels: [NSPanel] = []
     private var last: MicrophoneFeedback?
     private var style = HUDStyle.defaultStyle
+    private var layout = HUDLayout()
     private var dismiss: Task<Void, Never>?
 
     override init() {
@@ -16,9 +17,10 @@ final class MicrophoneHUD: NSObject {
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
-    func update(_ feedback: MicrophoneFeedback?, style: HUDStyle) {
-        guard feedback != last || self.style != style else { return }
+    func update(_ feedback: MicrophoneFeedback?, style: HUDStyle, layout: HUDLayout) {
+        guard feedback != last || self.style != style || self.layout != layout else { return }
         self.style = style
+        self.layout = layout
         last = feedback
         dismiss?.cancel()
         guard let feedback else { hide(); return }
@@ -80,8 +82,8 @@ final class MicrophoneHUD: NSObject {
                view.rootView.state != state || view.rootView.style != style {
                 view.rootView = label
             }
-            let origin = HUDLayout.origin(for: style.size, screen: screen.frame,
-                                          visible: screen.visibleFrame, safeTop: screen.safeAreaInsets.top)
+            let origin = layout.origin(for: style.size, screen: screen.frame,
+                                       visible: screen.visibleFrame, safeTop: screen.safeAreaInsets.top)
             let frame = CGRect(origin: origin, size: style.size)
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             if !panel.isVisible {

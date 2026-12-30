@@ -112,6 +112,10 @@ private struct SettingsView: View {
                     HUDStylePicker(selection: $model.hudStyle)
                 }
 
+                Section("HUD position") {
+                    HUDPositionPicker(layout: $model.hudLayout)
+                }
+
                 Section("Menu bar icon") {
                     MenuBarStylePicker(selection: $model.menuBarStyle)
                 }
