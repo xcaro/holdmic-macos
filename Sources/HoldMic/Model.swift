@@ -71,6 +71,12 @@ final class Model: ObservableObject {
             changed()
         }
     }
+    @Published var playSounds = false {
+        didSet {
+            defaults.set(playSounds, forKey: "playSounds")
+            changed()
+        }
+    }
     @Published var delay: TimeInterval = 0.15 {
         didSet { defaults.set(delay, forKey: "releaseDelay") }
     }
@@ -111,6 +117,7 @@ final class Model: ObservableObject {
         onlyWhenAlone = defaults.object(forKey: "onlyWhenAlone") as? Bool ?? true
         keys.onlyWhenAlone = onlyWhenAlone
         showHUD = defaults.object(forKey: "showHUD") as? Bool ?? true
+        playSounds = defaults.bool(forKey: "playSounds")
         if defaults.object(forKey: "releaseDelay") != nil {
             delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
         }
