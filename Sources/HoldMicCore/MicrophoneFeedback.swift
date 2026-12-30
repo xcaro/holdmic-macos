@@ -1,0 +1,22 @@
+/// A cue must describe the result of the current request, including the
+/// difference between ordinary mute and a newly requested block.
+public struct MicrophoneFeedback: Equatable {
+    public let state: Indicator
+    public let persistent: Bool
+
+    public init?(machine: TalkMachine, confirmedTarget: Target, audio: AudioState) {
+        guard machine.target == confirmedTarget else { return nil }
+        switch Indicator(intent: machine.intent, observed: audio) {
+        case .idle, .disabled: return nil
+        case .standby, .muted:
+            state = .muted
+            persistent = machine.mode == .pushToMute && machine.pressedAt != nil
+        case .live:
+            state = .live
+            persistent = machine.mode == .pushToTalk && (machine.pressedAt != nil || machine.deadline != nil)
+        case let status:
+            state = status
+            persistent = false
+        }
+    }
+}

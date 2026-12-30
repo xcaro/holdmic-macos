@@ -4,6 +4,40 @@ import HoldMicCore
 import HoldMicMac
 
 final class IndicatorTests: XCTestCase {
+    func testFeedbackFollowsConfirmedHardwareThroughReleaseDelay() {
+        var machine = TalkMachine(mode: .pushToTalk)
+        func cue(_ target: Target, _ audio: AudioState) -> MicrophoneFeedback? {
+            MicrophoneFeedback(machine: machine, confirmedTarget: target, audio: audio)
+        }
+        XCTAssertNil(cue(.muted, .idle))
+        machine.handle(.down, now: 0)
+        XCTAssertNil(cue(.muted, .muted))
+        XCTAssertEqual(cue(.live, .error(["USB"]))?.state, .error)
+        let holding = cue(.live, .live)
+        XCTAssertEqual(holding?.state, .live)
+        XCTAssertEqual(holding?.persistent, true)
+        machine.handle(.up, now: 1, delay: 0.15)
+        XCTAssertEqual(cue(.live, .live), holding)
+        machine.handle(.timer, now: 1.2)
+        XCTAssertNil(cue(.live, .live))
+        XCTAssertEqual(cue(.muted, .muted)?.state, .muted)
+        XCTAssertEqual(cue(.muted, .muted)?.persistent, false)
+        machine.handle(.block, now: 2)
+        XCTAssertNil(cue(.muted, .muted))
+        XCTAssertEqual(cue(.blocked, .muted)?.state, .blocked)
+        XCTAssertEqual(cue(.blocked, .noDevice)?.state, .noDevice)
+    }
+
+    func testFeedbackPersistsDuringPushToMuteAndHidesWhenDisabled() {
+        var machine = TalkMachine(mode: .pushToMute)
+        machine.handle(.down, now: 1)
+        XCTAssertEqual(MicrophoneFeedback(machine: machine, confirmedTarget: .muted, audio: .muted)?.persistent, true)
+        machine.handle(.up, now: 2)
+        XCTAssertEqual(MicrophoneFeedback(machine: machine, confirmedTarget: .live, audio: .live)?.persistent, false)
+        machine.handle(.disable, now: 3)
+        XCTAssertNil(MicrophoneFeedback(machine: machine, confirmedTarget: .restore, audio: .disabled))
+    }
+
     func testAllStatusImagesShareOneFrameAndRender() throws {
         let bounds = NSRect(x: 0, y: 0, width: 18, height: 18)
         for state in Indicator.allCases {

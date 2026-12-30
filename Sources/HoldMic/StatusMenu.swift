@@ -8,6 +8,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let icons = Dictionary(uniqueKeysWithValues: Indicator.allCases.map { ($0, $0.statusImage) })
     private let menu = NSMenu()
     private let model: Model
+    private let hud = MicrophoneHUD()
     private var tracking = false
     private var settings: NSWindow?
 
@@ -29,6 +30,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.image = icons[state]
         item.button?.toolTip = label
         item.button?.setAccessibilityLabel(label)
+        let feedback = MicrophoneFeedback(machine: model.machine, confirmedTarget: model.snapshot.target,
+                                          audio: model.snapshot.audio)
+        hud.update(model.showHUD ? feedback : nil)
         if tracking { rebuild() }
     }
 
