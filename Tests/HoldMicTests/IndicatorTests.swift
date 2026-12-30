@@ -66,7 +66,7 @@ final class IndicatorTests: XCTestCase {
             let image = state.statusImage
             XCTAssertEqual(image.size, bounds.size, state.rawValue)
             XCTAssertEqual(image.alignmentRect, bounds, state.rawValue)
-            XCTAssertTrue(image.isTemplate, state.rawValue)
+            XCTAssertEqual(image.isTemplate, state != .muted, state.rawValue)
             let data = try XCTUnwrap(image.tiffRepresentation)
             let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
             let visible = (0..<bitmap.pixelsWide).contains { x in
@@ -76,6 +76,24 @@ final class IndicatorTests: XCTestCase {
             }
             XCTAssertTrue(visible, state.rawValue)
         }
+    }
+
+    func testMutedBadgeRendersBothRedBackgroundAndWhiteGlyph() throws {
+        let data = try XCTUnwrap(Indicator.muted.statusImage.tiffRepresentation)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+        var red = 0
+        var white = 0
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                guard color.alphaComponent > 0.9 else { continue }
+                if color.redComponent > 0.75 && color.greenComponent < 0.3 { red += 1 }
+                if min(color.redComponent, color.greenComponent, color.blueComponent) > 0.8 { white += 1 }
+            }
+        }
+        let pixels = bitmap.pixelsWide * bitmap.pixelsHigh
+        XCTAssertGreaterThan(red, pixels / 3)
+        XCTAssertGreaterThan(white, pixels / 20)
     }
 
     func testMenuSymbolsExistInAppKit() {
