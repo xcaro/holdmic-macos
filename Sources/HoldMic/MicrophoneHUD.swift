@@ -3,45 +3,11 @@ import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
-private struct HUDLabel: View {
-    let state: Indicator
-
-    private var tint: Color {
-        switch state {
-        case .live: return .mint
-        case .blocked: return .yellow
-        case .muted: return .red
-        default: return .orange
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: state.symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 30, height: 30)
-                .background(tint.opacity(0.16), in: Circle())
-            Text(state == .noDevice ? "NO MIC" : state.rawValue.uppercased())
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .tracking(1.1)
-                .foregroundStyle(.white)
-                .frame(width: 78)
-                .padding(.trailing, 10)
-        }
-        .padding(7)
-        .background(Color(white: 0.09).opacity(0.96), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.16)))
-        .frame(width: 154, height: 48)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("HoldMic " + state.rawValue)
-    }
-}
-
 @MainActor
 final class MicrophoneHUD: NSObject {
     private var panels: [NSPanel] = []
     private var last: MicrophoneFeedback?
+    private var style = HUDStyle.defaultStyle
     private var dismiss: Task<Void, Never>?
 
     override init() {
@@ -50,8 +16,9 @@ final class MicrophoneHUD: NSObject {
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
-    func update(_ feedback: MicrophoneFeedback?) {
-        guard feedback != last else { return }
+    func update(_ feedback: MicrophoneFeedback?, style: HUDStyle) {
+        guard feedback != last || self.style != style else { return }
+        self.style = style
         last = feedback
         dismiss?.cancel()
         guard let feedback else { hide(); return }
@@ -60,6 +27,11 @@ final class MicrophoneHUD: NSObject {
         dismiss = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(feedback.state == .error ? 2200 : 1000)) }
             catch { return }
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self?.fade(to: 0)
+                do { try await Task.sleep(for: .milliseconds(140)) }
+                catch { return }
+            }
             self?.hide()
         }
     }
@@ -73,12 +45,20 @@ final class MicrophoneHUD: NSObject {
         for panel in panels { panel.orderOut(nil) }
     }
 
+    private func fade(to alpha: CGFloat) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.14
+            for panel in panels { panel.animator().alphaValue = alpha }
+        }
+    }
+
     private func present(_ state: Indicator) {
         let screens = NSScreen.screens
+        let label = HUDLabel(state: state, style: style)
         if panels.count != screens.count {
             hide()
             panels = screens.map { _ in
-                let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 154, height: 48),
+                let panel = NSPanel(contentRect: NSRect(origin: .zero, size: style.size),
                                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
                 panel.level = .statusBar
                 panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
@@ -86,20 +66,31 @@ final class MicrophoneHUD: NSObject {
                 panel.hidesOnDeactivate = false
                 panel.isOpaque = false
                 panel.backgroundColor = .clear
-                panel.hasShadow = false
+                panel.hasShadow = true
                 panel.animationBehavior = .none
-                panel.contentView = NSHostingView(rootView: HUDLabel(state: state))
+                let view = NSHostingView(rootView: label)
+                view.sizingOptions = []
+                panel.contentView = view
                 return panel
             }
         }
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         for (panel, screen) in zip(panels, screens) {
-            if let view = panel.contentView as? NSHostingView<HUDLabel>, view.rootView.state != state {
-                view.rootView = HUDLabel(state: state)
+            if let view = panel.contentView as? NSHostingView<HUDLabel>,
+               view.rootView.state != state || view.rootView.style != style {
+                view.rootView = label
             }
-            let origin = HUDLayout.origin(for: panel.frame.size, screen: screen.frame,
+            let origin = HUDLayout.origin(for: style.size, screen: screen.frame,
                                           visible: screen.visibleFrame, safeTop: screen.safeAreaInsets.top)
-            if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
-            if !panel.isVisible { panel.orderFrontRegardless() }
+            let frame = CGRect(origin: origin, size: style.size)
+            if panel.frame != frame { panel.setFrame(frame, display: true) }
+            if !panel.isVisible {
+                panel.alphaValue = animate ? 0 : 1
+                panel.orderFrontRegardless()
+            } else if !animate {
+                panel.alphaValue = 1
+            }
         }
+        if animate { fade(to: 1) }
     }
 }
