@@ -36,11 +36,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let state = model.indicator
         let name = model.snapshot.selectionSummary
         let label = "\(name) · \(state.rawValue)"
-        item.button?.image = icons[state]
+        let image = icons[state == .standby ? .muted : state]
+        if item.button?.image !== image { item.button?.image = image }
         item.button?.toolTip = label
         item.button?.setAccessibilityLabel(label)
-        let feedback = MicrophoneFeedback(machine: model.machine, confirmedTarget: model.snapshot.target,
-                                          audio: model.snapshot.audio)
+        let feedback = model.presentation.feedback
         hud.update(model.showHUD ? feedback : nil)
         if let sound = sounds.next(feedback, enabled: model.playSounds) {
             playing?.stop()

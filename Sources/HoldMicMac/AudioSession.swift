@@ -8,6 +8,7 @@ public struct Snapshot: Equatable {
     public var dualMutedUIDs: Set<String> = []
     public var inventory = Inventory(devices: [])
     public var audio: AudioState = .idle
+    public var awaitingReadback = false
     public var restoreIssues: [String] = []
     public var selection = Selection()
     public var deviceStates: [String: AudioState] = [:]
@@ -106,6 +107,7 @@ public final class AudioSession {
         result.target = target
         result.dualMuteUIDs = dualMuteUIDs
         result.audio = silencer.reconcile(inputs, selectedUIDs: selected, target: target, dualMuteUIDs: dualMuteUIDs)
+        result.awaitingReadback = silencer.awaitingReadback
         result.dualMutedUIDs = silencer.dualMutedUIDs
         result.deviceStates = silencer.deviceStates
         if target != .restore { result.restoreIssues = silencer.restoreIssues }

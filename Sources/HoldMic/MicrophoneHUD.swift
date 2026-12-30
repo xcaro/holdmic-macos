@@ -25,6 +25,7 @@ private struct HUDLabel: View {
                 .font(.system(size: 13, weight: .bold, design: .rounded))
                 .tracking(1.1)
                 .foregroundStyle(.white)
+                .frame(width: 78)
                 .padding(.trailing, 10)
         }
         .padding(7)
@@ -86,11 +87,16 @@ final class MicrophoneHUD: NSObject {
                 panel.isOpaque = false
                 panel.backgroundColor = .clear
                 panel.hasShadow = false
+                panel.animationBehavior = .none
+                panel.contentView = NSHostingView(rootView: HUDLabel(state: state))
                 return panel
             }
         }
         for (panel, screen) in zip(panels, screens) {
-            panel.contentView = NSHostingView(rootView: HUDLabel(state: state))
+            if let view = panel.contentView as? NSHostingView<HUDLabel>, view.rootView.state != state {
+                view.rootView = HUDLabel(state: state)
+            }
+            guard !panel.isVisible else { continue }
             let frame = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(x: (frame.midX - panel.frame.width / 2).rounded(), y: frame.minY + 38))
             panel.orderFrontRegardless()
