@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import HoldMicCore
+import HoldMicMac
 
 private struct HUDLabel: View {
     let state: Indicator
@@ -64,9 +65,8 @@ final class MicrophoneHUD: NSObject {
     }
 
     @objc private func screensChanged() {
-        hide()
-        panels.removeAll()
-        if let last, last.persistent { present(last.state) }
+        guard let last, last.persistent || panels.contains(where: { $0.isVisible }) else { return }
+        present(last.state)
     }
 
     private func hide() {
@@ -96,10 +96,10 @@ final class MicrophoneHUD: NSObject {
             if let view = panel.contentView as? NSHostingView<HUDLabel>, view.rootView.state != state {
                 view.rootView = HUDLabel(state: state)
             }
-            guard !panel.isVisible else { continue }
-            let frame = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: (frame.midX - panel.frame.width / 2).rounded(), y: frame.minY + 38))
-            panel.orderFrontRegardless()
+            let origin = HUDLayout.origin(for: panel.frame.size, screen: screen.frame,
+                                          visible: screen.visibleFrame, safeTop: screen.safeAreaInsets.top)
+            if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
+            if !panel.isVisible { panel.orderFrontRegardless() }
         }
     }
 }
