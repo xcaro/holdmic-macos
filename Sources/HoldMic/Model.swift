@@ -65,6 +65,12 @@ final class Model: ObservableObject {
     @Published private(set) var shortcutIssue: String?
     @Published private(set) var shortcut = Shortcut.rightOption
     @Published private(set) var onlyWhenAlone = true
+    @Published var menuBarStyle = MenuBarStyle.defaultStyle {
+        didSet {
+            defaults.set(menuBarStyle.rawValue, forKey: "menuBarStyle")
+            changed()
+        }
+    }
     @Published var showHUD = true {
         didSet {
             defaults.set(showHUD, forKey: "showHUD")
@@ -116,6 +122,9 @@ final class Model: ObservableObject {
         keys.shortcut = shortcut
         onlyWhenAlone = defaults.object(forKey: "onlyWhenAlone") as? Bool ?? true
         keys.onlyWhenAlone = onlyWhenAlone
+        if let value = defaults.string(forKey: "menuBarStyle"), let style = MenuBarStyle(rawValue: value) {
+            menuBarStyle = style
+        }
         showHUD = defaults.object(forKey: "showHUD") as? Bool ?? true
         playSounds = defaults.bool(forKey: "playSounds")
         if defaults.object(forKey: "releaseDelay") != nil {

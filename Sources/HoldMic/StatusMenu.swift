@@ -5,7 +5,8 @@ import HoldMicMac
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private let icons = Dictionary(uniqueKeysWithValues: Indicator.allCases.map { ($0, $0.statusImage) })
+    private var iconStyle: MenuBarStyle?
+    private var icons = [Indicator: NSImage]()
     private let menu = NSMenu()
     private let model: Model
     private let hud = MicrophoneHUD()
@@ -26,6 +27,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func refresh() {
+        let style = model.menuBarStyle
+        if iconStyle != style {
+            iconStyle = style
+            item.length = max(NSStatusBar.system.thickness, style.size.width + 4)
+            icons = Dictionary(uniqueKeysWithValues: Indicator.allCases.map { ($0, $0.statusImage(style: style)) })
+        }
         let state = model.indicator
         let name = model.snapshot.selectionSummary
         let label = "\(name) · \(state.rawValue)"
