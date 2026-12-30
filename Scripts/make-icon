@@ -1,0 +1,26 @@
+#!/bin/sh
+# Regenerate the checked-in artwork after editing DrawIcon.swift.
+set -eu
+cd "$(dirname "$0")/.."
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/clang-cache"
+setdir=.build/HoldMic.iconset
+mkdir -p "$setdir"
+for style in --tiny --small --regular; do
+    xcrun --sdk macosx swift Scripts/DrawIcon.swift "$style"
+    for size in 16 32 128 256 512; do
+        for scale in 1 2; do
+            pixels=$((size * scale))
+            case "$pixels" in
+                16) [ "$style" = --tiny ] || continue ;;
+                32) [ "$style" = --small ] || continue ;;
+                *)  [ "$style" = --regular ] || continue ;;
+            esac
+            suffix=""
+            if [ "$scale" = 2 ]; then suffix="@2x"; fi
+            sips -Z "$pixels" .build/icon-master.png \
+                --out "$setdir/icon_${size}x${size}${suffix}.png" >/dev/null
+        done
+    done
+done
+iconutil -c icns "$setdir" -o Resources/HoldMic.icns
+cp "$setdir/icon_256x256.png" docs/HoldMic.png
