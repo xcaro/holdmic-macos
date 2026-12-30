@@ -9,6 +9,7 @@ struct MicrophoneRow: Identifiable {
     let selected: Bool
     let available: Bool
     let detail: String?
+    let badges: [String]
 }
 
 extension Snapshot {
@@ -21,12 +22,15 @@ extension Snapshot {
             case .error: detail = "Unconfirmed"
             default: detail = device.supportsControl ? nil : "No mute or gain control"
             }
+            var badges = [String]()
+            if device.isDefault { badges.append("Default") }
+            if device.isVirtual { badges.append("Virtual") }
             return MicrophoneRow(id: device.uid, name: device.name, selected: selection.names[device.uid] != nil,
-                                 available: device.supportsControl, detail: detail)
+                                 available: device.supportsControl, detail: detail, badges: badges)
         }
         for uid in selection.disconnected(in: inventory) {
             rows.append(MicrophoneRow(id: uid, name: selection.names[uid] ?? uid, selected: true,
-                                      available: false, detail: "Disconnected"))
+                                      available: false, detail: "Disconnected", badges: []))
         }
         return rows
     }

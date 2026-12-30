@@ -32,7 +32,7 @@ public final class InputObserver {
 
     public func watch(_ inventory: Inventory, selectedUIDs: Set<String>) {
         let restart = Property(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyServiceRestarted)
-        var wanted: Set<Property> = [Hardware.devices, restart]
+        var wanted: Set<Property> = [Hardware.devices, Hardware.defaultInput, restart]
         for device in inventory.devices {
             let id = device.object
             wanted.insert(Property(id, kAudioDevicePropertyDeviceIsAlive))
