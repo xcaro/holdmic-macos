@@ -41,6 +41,73 @@ final class SilencerTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: url) }
 
+    func testBlockUpgradesAnExistingMuteAndReassertsBothLayers() {
+        var machine = TalkMachine(mode: .pushToTalk)
+        func apply() -> AudioState {
+            engine.reconcile(inventory, selectedUIDs: ["uid1"], target: machine.target)
+        }
+        XCTAssertEqual(apply(), .muted)
+        XCTAssertEqual(io.values[1]?[gain], 0.7)
+        machine.handle(.block, now: 1)
+        XCTAssertEqual(apply(), .muted)
+        XCTAssertEqual(engine.dualMutedUIDs, ["uid1"])
+        XCTAssertEqual(io.values[1], [mute: 1, gain: 0])
+        io.values[1]?[gain] = 0.8
+        io.values[1]?[mute] = 0
+        XCTAssertEqual(apply(), .muted)
+        XCTAssertEqual(io.values[1], [mute: 1, gain: 0])
+        machine.handle(.unblock, now: 2)
+        XCTAssertEqual(apply(), .muted)
+        XCTAssertEqual(io.values[1]?[mute], 1)
+        machine.handle(.down, now: 3)
+        XCTAssertEqual(apply(), .live)
+        XCTAssertEqual(Array(io.writes.suffix(2)), [gain, mute])
+        XCTAssertEqual(io.values[1], [mute: 0, gain: 0.7])
+    }
+
+    func testDualPreferenceIsPerInputWithSingleLayerFallback() {
+        io.values[2] = [mute: 0, gain: 0.45]
+        io.values[3] = [gain: 0.3]
+        let all = Inventory(devices: [input(1), input(2), input(3), input(4)])
+        let selected: Set<String> = ["uid1", "uid2", "uid3"]
+        XCTAssertEqual(engine.reconcile(all, selectedUIDs: selected, target: .muted,
+                                        dualMuteUIDs: ["uid1", "uid3", "uid4"]), .muted)
+        XCTAssertEqual(engine.dualMutedUIDs, ["uid1"])
+        XCTAssertEqual(io.values[2], [mute: 1, gain: 0.45])
+        XCTAssertEqual(io.values[3], [gain: 0])
+        XCTAssertFalse(io.accessed.contains(4))
+        XCTAssertEqual(engine.reconcile(all, selectedUIDs: selected, target: .blocked), .muted)
+        XCTAssertEqual(engine.dualMutedUIDs, ["uid1", "uid2"])
+    }
+
+    func testDualMuteDoesNotHideRejectedWritesOrPartialReadback() {
+        io.rejected = [mute]
+        assertError(engine.reconcile(inventory, selectedUIDs: ["uid1"], target: .blocked))
+        XCTAssertEqual(io.values[1]?[gain], 0)
+        io.rejected = []
+        io.values[1]?[gain] = 0.001
+        io.ignored = [gain]
+        assertError(engine.reconcile(inventory, selectedUIDs: ["uid1"], target: .blocked))
+        XCTAssertTrue(engine.dualMutedUIDs.isEmpty)
+        XCTAssertEqual(io.values[1]?[mute], 1)
+        io.unreadable = [gain]
+        assertError(engine.reconcile(inventory, selectedUIDs: ["uid1"], target: .blocked))
+    }
+
+    func testDualMuteRestoresStereoAfterCrashAndReconnect() throws {
+        let stereo = Inventory(devices: [input(1, channels: 2)])
+        let left = Control(.volume, 1), right = Control(.volume, 2)
+        let original: [Control: Float] = [mute: 0, left: 0.4, right: 0.8]
+        io.values[1] = original
+        XCTAssertEqual(engine.reconcile(stereo, selectedUIDs: ["uid1"], target: .blocked), .muted)
+        XCTAssertEqual(io.values[1], [mute: 1, left: 0, right: 0])
+        let restart = try Silencer(io: io, recoveryFile: url)
+        _ = restart.reconcile(Inventory(devices: []), selectedUIDs: [], target: .restore)
+        XCTAssertEqual(restart.pendingUIDs, ["uid1"])
+        XCTAssertEqual(restart.reconcile(stereo, selectedUIDs: [], target: .restore), .disabled)
+        XCTAssertEqual(io.values[1], original)
+    }
+
     func testNativeMuteReassertionHotPlugAndCrashRestore() throws {
         io.beforeWrite = { [url] in XCTAssertTrue(FileManager.default.fileExists(atPath: url.path)) }
         XCTAssertEqual(engine.reconcile(inventory, selectedUIDs: ["uid1"], target: .muted), .muted)

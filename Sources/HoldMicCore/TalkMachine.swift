@@ -18,6 +18,7 @@ public struct TalkMachine: Equatable {
     public var target: Target {
         switch intent {
         case .live: return .live
+        case .blocked: return .blocked
         case .disabled: return .restore
         default: return .muted
         }

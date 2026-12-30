@@ -3,6 +3,9 @@ import HoldMicCore
 import HoldMicAudio
 
 public struct Snapshot: Equatable {
+    public var target = Target.restore
+    public var dualMuteUIDs: Set<String> = []
+    public var dualMutedUIDs: Set<String> = []
     public var inventory = Inventory(devices: [])
     public var audio: AudioState = .idle
     public var restoreIssues: [String] = []
@@ -19,6 +22,7 @@ public final class AudioSession {
     private let hardware = Hardware()
     private let silencer: Silencer
     private var selection: Selection
+    private var dualMuteUIDs: Set<String>
     private var target = Target.restore
     private var timer: DispatchSourceTimer?
     private lazy var observer = InputObserver(queue: queue) { [weak self] in self?.scheduleAudit() }
@@ -28,12 +32,14 @@ public final class AudioSession {
     private var publish: ((Snapshot) -> Void)?
     private let defaults: UserDefaults
     private let selectionKey = "controlledInputs"
+    private let dualMuteKey = "dualMuteInputs"
     public let needsRecovery: Bool
 
     public init(folder: URL, defaults: UserDefaults = .standard) throws {
         self.defaults = defaults
         // The old priority list contains unchosen system defaults. Never import it.
         selection = Selection(names: defaults.dictionary(forKey: selectionKey) as? [String: String] ?? [:])
+        dualMuteUIDs = Set(defaults.stringArray(forKey: dualMuteKey) ?? []).intersection(selection.uids)
         silencer = try Silencer(io: hardware, recoveryFile: folder.appendingPathComponent("recovery.json"))
         needsRecovery = !silencer.pendingUIDs.isEmpty
     }
@@ -64,6 +70,18 @@ public final class AudioSession {
             guard !stopped, let inventory = last?.inventory else { return }
             selection.set(uid, controlled: controlled, in: inventory)
             defaults.set(selection.names, forKey: selectionKey)
+            if !controlled, dualMuteUIDs.remove(uid) != nil {
+                defaults.set(dualMuteUIDs.sorted(), forKey: dualMuteKey)
+            }
+            audit()
+        }
+    }
+
+    public func setDualMute(_ uid: String, _ enabled: Bool) {
+        queue.async { [self] in
+            guard !stopped, selection.uids.contains(uid) else { return }
+            if enabled { dualMuteUIDs.insert(uid) } else { dualMuteUIDs.remove(uid) }
+            defaults.set(dualMuteUIDs.sorted(), forKey: dualMuteKey)
             audit()
         }
     }
@@ -85,7 +103,10 @@ public final class AudioSession {
         observer.watch(inputs, selectedUIDs: selected)
         result.inventory = inputs
         result.selection = selection
-        result.audio = silencer.reconcile(inputs, selectedUIDs: selected, target: target)
+        result.target = target
+        result.dualMuteUIDs = dualMuteUIDs
+        result.audio = silencer.reconcile(inputs, selectedUIDs: selected, target: target, dualMuteUIDs: dualMuteUIDs)
+        result.dualMutedUIDs = silencer.dualMutedUIDs
         result.deviceStates = silencer.deviceStates
         if target != .restore { result.restoreIssues = silencer.restoreIssues }
         result.pendingRestores = silencer.pendingUIDs.subtracting(selected).count

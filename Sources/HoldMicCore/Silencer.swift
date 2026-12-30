@@ -1,6 +1,6 @@
 import Foundation
 
-public enum Target { case muted, live, restore }
+public enum Target { case muted, blocked, live, restore }
 public enum AudioState: Equatable {
     case muted, live, disabled, idle, noDevice, error([String])
 }
@@ -20,6 +20,7 @@ public final class Silencer {
 
     private var active: [String: Attempt] = [:]
     public private(set) var deviceStates: [String: AudioState] = [:]
+    public private(set) var dualMutedUIDs: Set<String> = []
     private var lastWrite: [String: TimeInterval] = [:]
     public var pendingUIDs: Set<String> { Set(log.entries.keys) }
     public private(set) var restoreIssues: [String] = []
@@ -30,11 +31,13 @@ public final class Silencer {
     }
 
     public func reconcile(_ inventory: Inventory, selectedUIDs: Set<String>, target: Target,
+                          dualMuteUIDs: Set<String> = [],
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> AudioState {
         let wanted: Set<String> = target == .restore ? [] : selectedUIDs
         var next: [String: Attempt] = [:]
         var failures: [String] = []
         deviceStates = [:]
+        dualMutedUIDs = []
         restoreIssues = []
 
         // One failing input must not prevent the others from being muted.
@@ -46,9 +49,10 @@ public final class Silencer {
             if let prior, !changed && prior.target == target { attempt = prior }
             do {
                 let before = Reading(device, io: io)
-                if target == .muted {
+                if target == .muted || target == .blocked {
                     let force = prior?.target == .live || (changed && log.entries[uid] != nil)
-                    try mute(device, before, now: now, force: force, attempt: &attempt)
+                    let dual = target == .blocked || dualMuteUIDs.contains(uid)
+                    try mute(device, before, now: now, force: force, dual: dual, attempt: &attempt)
                     deviceStates[uid] = .muted
                 } else {
                     if prior?.target != .live || changed {
@@ -86,7 +90,7 @@ public final class Silencer {
         if next.count < wanted.count { failures += inventory.issues }
         if !failures.isEmpty { return .error(failures) }
         if next.isEmpty { return wanted.isEmpty ? .idle : .noDevice }
-        return target == .muted ? .muted : .live
+        return target == .live ? .live : .muted
     }
 
     private func capture(_ device: InputDevice, _ before: Reading, plan: [Control]) throws {
@@ -115,9 +119,17 @@ public final class Silencer {
     }
 
     private func mute(_ device: InputDevice, _ before: Reading, now: TimeInterval,
-                      force: Bool, attempt: inout Attempt) throws {
+                      force: Bool, dual: Bool, attempt: inout Attempt) throws {
         let uid = device.uid
         var plans = before.plans(channels: device.channels)
+        // Each layer must independently cover the entire input. A mixed
+        // channel plan still counts as a single layer.
+        let native = plans.filter { $0.allSatisfy { $0.kind == .mute } }
+        let gains = plans.filter { $0.allSatisfy { $0.kind == .volume } }
+        let useBoth = dual && !native.isEmpty && !gains.isEmpty
+        if useBoth {
+            plans = native.flatMap { mutes in gains.map { mutes + $0 } }
+        }
         if let working = attempt.confirmedPlan, let index = plans.firstIndex(of: working) {
             plans.remove(at: index)
             plans.insert(working, at: 0)
@@ -125,20 +137,25 @@ public final class Silencer {
         guard !plans.isEmpty else {
             throw Failure(before.failures.first ?? "No writable mute or volume covering all channels")
         }
-        var reason = "Mute unconfirmed"
+        var reason = useBoth ? "Dual mute unconfirmed" : "Mute unconfirmed"
         for plan in plans {
             try capture(device, before, plan: plan)
-            do {
-                for key in plan where force || before.values[key] != key.silent {
+            var rejected = false
+            for key in plan where force || before.values[key] != key.silent {
+                do {
                     try io.write(key.silent, to: key, on: device)
                     lastWrite[uid] = now
+                } catch {
+                    // A rejected mute must not prevent a gain write.
+                    reason = error.localizedDescription
+                    rejected = true
                 }
-            } catch {
-                reason = error.localizedDescription
-                continue
             }
+            if rejected { continue }
             let after = Reading(device, io: io)
             if plan.allSatisfy({ after.values[$0] == $0.silent }) {
+                if dual && !useBoth && !before.failures.isEmpty { throw Failure("Dual mute unconfirmed") }
+                if useBoth { dualMutedUIDs.insert(uid) }
                 attempt.failedSince = nil
                 attempt.confirmedPlan = plan
                 return
