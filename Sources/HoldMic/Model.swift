@@ -60,6 +60,7 @@ final class Model: ObservableObject {
     @Published private(set) var registered = false
     @Published private(set) var shortcutIssue: String?
     @Published private(set) var shortcut = Shortcut.rightOption
+    @Published private(set) var onlyWhenAlone = true
     @Published var delay: TimeInterval = 0.15 {
         didSet { defaults.set(delay, forKey: "releaseDelay") }
     }
@@ -96,6 +97,8 @@ final class Model: ObservableObject {
             shortcut = stored
         }
         keys.shortcut = shortcut
+        onlyWhenAlone = defaults.object(forKey: "onlyWhenAlone") as? Bool ?? true
+        keys.onlyWhenAlone = onlyWhenAlone
         if defaults.object(forKey: "releaseDelay") != nil {
             delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
         }
@@ -113,7 +116,7 @@ final class Model: ObservableObject {
 
     func send(_ event: TalkMachine.Event) {
         switch event {
-        case .down, .open:
+        case .down, .soloDown, .open:
             guard !snapshot.controlledInputs.isEmpty else { return }
         default: break
         }
@@ -194,6 +197,13 @@ final class Model: ObservableObject {
         shortcutIssue = nil
         defaults.set(mode.rawValue, forKey: "mode")
         send(.configure(mode))
+    }
+
+    func setOnlyWhenAlone(_ enabled: Bool) {
+        send(.configure(machine.mode))
+        onlyWhenAlone = enabled
+        keys.onlyWhenAlone = enabled
+        defaults.set(enabled, forKey: "onlyWhenAlone")
     }
 
     func setShortcut(_ value: Shortcut) {

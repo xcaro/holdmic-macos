@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import IOKit.hidsystem
 import HoldMicCore
 
 // Main run loop, common modes (including while NSMenu is tracking).
@@ -23,6 +24,9 @@ public final class GlobalKeys {
     public var send: (TalkMachine.Event) -> Void = { _ in }
     public var listening: Bool { tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
     public var registered: Bool { hotKey != nil }
+    public var onlyWhenAlone = false {
+        didSet { resetHold() }
+    }
 
     private var active = false
     private var hotKey: FunctionHotKey?
@@ -32,6 +36,23 @@ public final class GlobalKeys {
     private var missedChecks = 0
     private var optionHold = OptionHold()
     var readOption = Shortcut.OptionState.current
+    private var cancelledOption = false
+    private var lastOptionAudit: TimeInterval?
+    var pollConflict: (TimeInterval) -> Bool = { interval in
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        return GlobalKeys.hasOtherModifier(flags) ||
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < interval
+    }
+
+    private static func hasOtherModifier(_ flags: CGEventFlags) -> Bool {
+        !flags.intersection([.maskControl, .maskCommand, .maskShift, .maskSecondaryFn]).isEmpty ||
+            flags.rawValue & UInt64(NX_DEVICELALTKEYMASK) != 0
+    }
+
+    private func cancelOption() {
+        cancelledOption = true
+        interrupt()
+    }
     private var observers: [NSObjectProtocol] = []
     private var inactive = false
     private var asleep = false
@@ -104,7 +125,8 @@ public final class GlobalKeys {
     func receive(_ edge: Shortcut.Edge) {
         guard !paused, edge == (held ? .up : .down) else { return }
         resetHold()
-        send(edge == .down ? .down : .up)
+        if edge == .down && shortcut.canPoll && onlyWhenAlone { send(.soloDown) }
+        else { send(edge == .down ? .down : .up) }
     }
 
     public func resetHold() {
@@ -129,6 +151,23 @@ public final class GlobalKeys {
             interrupt()
             return
         }
+        if onlyWhenAlone && shortcut.canPoll && !paused {
+            if cancelledOption {
+                if key == shortcut.code && (type == .keyUp ||
+                    (type == .flagsChanged && Shortcut.OptionState(flags: event.flags) == .other)) {
+                    cancelledOption = false
+                }
+                return
+            }
+            if held && key != shortcut.code && (type == .keyDown || type == .flagsChanged) {
+                cancelOption()
+                return
+            }
+            if key == shortcut.code && Self.hasOtherModifier(event.flags) {
+                cancelOption()
+                return
+            }
+        }
         guard let edge = shortcut.edge(type: type, key: key, flags: event.flags,
                          repeated: event.getIntegerValueField(.keyboardEventAutorepeat) != 0, held: held) else { return }
         receive(edge)
@@ -138,7 +177,24 @@ public final class GlobalKeys {
     public func auditHeldKey() {
         guard !paused else { return }
         if shortcut.canPoll {
-            if let event = optionHold.update(readOption(), held: held) { send(event) }
+            let state = readOption()
+            if onlyWhenAlone {
+                let now = ProcessInfo.processInfo.systemUptime
+                let interval = now - (lastOptionAudit ?? now)
+                lastOptionAudit = now
+                if state == .other { cancelledOption = false }
+                if cancelledOption { return }
+                // With limited access we only get the age of the last keystroke.
+                // Include the release sample so a short chord cannot open the mic.
+                if !listening && (held || state == .right) && pollConflict(interval) {
+                    cancelOption()
+                    return
+                }
+            }
+            if let event = optionHold.update(state, held: held) {
+                if case .down = event, onlyWhenAlone { send(.soloDown) }
+                else { send(event) }
+            }
             return
         }
         guard held else { return }

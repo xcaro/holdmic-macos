@@ -105,6 +105,14 @@ private struct SettingsView: View {
                         }
                         .fixedSize()
                     }
+                    if model.shortcut.canPoll {
+                        Toggle("Only when pressed alone",
+                               isOn: Binding(get: { model.onlyWhenAlone }, set: model.setOnlyWhenAlone))
+                        if model.onlyWhenAlone {
+                            Text("Other keys cancel the hold and mute immediately. Push to Talk waits 100 ms. Toggle opens on release.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                     Text("If a key controls a macOS feature, hold Fn to send the F key. Fn may also trigger the Globe key action.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
