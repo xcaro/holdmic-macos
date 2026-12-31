@@ -14,7 +14,7 @@ struct StatusMenuHeader: View {
         let snapshot = model.snapshot
         indicator = model.indicator
         style = model.menuBarStyle
-        subtitle = model.enabled ? model.machine.mode.rawValue : snapshot.selectionSummary
+        subtitle = snapshot.mixedSummary ?? (model.enabled ? model.machine.mode.rawValue : snapshot.selectionSummary)
         let key = model.machine.pressedAt == nil ? model.shortcut.label : model.shortcutStatus
         shortcut = model.enabled ? key : nil
 
@@ -25,10 +25,7 @@ struct StatusMenuHeader: View {
         notices += snapshot.restoreIssues.map { "Restore pending · \($0)" }
         if model.enabled, let issue = model.shortcutIssue { notices.append(issue) }
         if snapshot.pendingRestores > 0 {
-            let count = snapshot.pendingRestores
-            notices.append("Waiting to restore \(count) \(count == 1 ? "microphone" : "microphones")")
-        } else if !model.enabled && model.recovering {
-            notices.append("Recovery finished · Enable to resume")
+            notices.append("Original settings saved. Restore when you’re ready.")
         }
         messages = notices
     }

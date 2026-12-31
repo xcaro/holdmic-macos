@@ -1,4 +1,5 @@
 import AppKit
+import HoldMicCore
 import HoldMicMac
 
 @main
@@ -6,7 +7,7 @@ import HoldMicMac
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var model: Model?
     private var menu: StatusMenu?
-    private var lock: Int32 = -1
+    private var lock: SessionLock?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -14,8 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                        appropriateFor: nil, create: true)
             let folder = support.appendingPathComponent("HoldMic", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            lock = open(folder.appendingPathComponent("session.lock").path, O_CREAT | O_RDWR, 0o600)
-            guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+            lock = SessionLock(folder: folder)
+            guard lock != nil else {
                 throw NSError(domain: "HoldMic", code: 1, userInfo: [
                     NSLocalizedDescriptionKey: "HoldMic is already running or cannot lock its recovery file."
                 ])
@@ -32,9 +33,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, model.terminationReason != .userQuit && model.terminationReason != .updating else {
+            return .terminateNow
+        }
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let reason = event?.paramDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
+        switch reason {
+        case OSType(kAEShutDown): model.terminationReason = .shutdown
+        case OSType(kAERestart): model.terminationReason = .restart
+        case OSType(kAEReallyLogOut): model.terminationReason = .logout
+        default: model.terminationReason = .unexpected
+        }
+        return .terminateNow
+    }
+
+    // Called only for a handoff initiated by an updater.
+    func prepareForUpdate() {
+        model?.send(.interrupted)
+        model?.terminationReason = .updating
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         model?.stop()
-        if lock >= 0 { close(lock) }
+        lock = nil
     }
 
     static func main() {

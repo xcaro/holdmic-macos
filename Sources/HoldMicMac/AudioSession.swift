@@ -12,7 +12,15 @@ public struct Snapshot: Equatable {
     public var restoreIssues: [String] = []
     public var selection = Selection()
     public var deviceStates: [String: AudioState] = [:]
-    public var pendingRestores = 0
+    public var requestID: UInt64 = 0
+    public var connections: [String: UUID] = [:]
+    public var waiting: Set<String> = []
+    public var pendingRestores: Int { waiting.count }
+    public var mixedSummary: String? {
+        let live = deviceStates.values.filter { $0 == .live }.count
+        let muted = deviceStates.values.filter { $0 == .muted }.count
+        return live > 0 && muted > 0 ? "\(live) Live · \(muted) Muted" : nil
+    }
     public init() {}
 }
 
@@ -25,6 +33,16 @@ public final class AudioSession {
     private let wait: (TimeInterval) -> Void
     private let automatic: Bool
     private let silencer: Silencer
+    private let log: RecoveryLog
+    private let sessionID = UUID()
+    private var grants = LiveAuthorization()
+    private var requestID: UInt64 = 0
+    private var recovering = false
+    private var blocked: Bool
+    private var issues: [String] = []
+    private var prepared: String?
+    private let commandLock = NSLock()
+    private var commandGeneration: UInt64 = 0
     private var selection: Selection
     private var dualMuteUIDs: Set<String>
     private var target = Target.restore
@@ -54,14 +72,27 @@ public final class AudioSession {
         // The old priority list contains unchosen system defaults. Never import it.
         selection = Selection(names: defaults.dictionary(forKey: selectionKey) as? [String: String] ?? [:])
         dualMuteUIDs = Set(defaults.stringArray(forKey: dualMuteKey) ?? []).intersection(selection.uids)
-        silencer = try Silencer(io: hardware, recoveryFile: folder.appendingPathComponent("recovery.json"))
-        needsRecovery = !silencer.pendingUIDs.isEmpty
+        var settings = Journal()
+        settings.selectedUIDs = selection.uids
+        settings.dualMuteUIDs = dualMuteUIDs
+        settings.enabled = !defaults.bool(forKey: "disabled")
+        settings.blocked = defaults.bool(forKey: "blocked")
+        log = try RecoveryLog(url: folder.appendingPathComponent("recovery.json"), migration: settings)
+        blocked = settings.blocked || log.journal.blocked
+        if blocked { defaults.set(true, forKey: "blocked") }
+        needsRecovery = settings.enabled && ProtectionPolicy.interrupted(log.journal)
+        recovering = needsRecovery
+        silencer = Silencer(io: hardware, log: log)
         self.observe = observe
     }
 
     public func start(target: Target, publish: @escaping (Snapshot) -> Void) {
         queue.async { [self] in
-            self.target = target
+            guard !stopped else { return }
+            self.target = target == .live ? .muted : target
+            if let observer = observer as? InputObserver {
+                observer.onRestart = { [weak self] in self?.grants = LiveAuthorization() }
+            }
             self.publish = publish
             guard automatic else { audit(); return }
             let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -73,24 +104,50 @@ public final class AudioSession {
         }
     }
 
-    public func set(_ newTarget: Target) {
+    // Cancel a reconnect eligibility check even if a command arrives during
+    // a HAL round trip on the audio queue.
+    private func invalidateAdmission() {
+        commandLock.withLock { commandGeneration &+= 1 }
+    }
+
+    public func set(_ newTarget: Target, connections: [String: UUID] = [:], requestID: UInt64 = 0) {
+        invalidateAdmission()
+        queue.async { [self] in
+            guard !stopped, newTarget != .restore else { return }
+            self.requestID = requestID
+            if newTarget == .live && (blocked || recovering || prepared != nil) { return }
+            if newTarget == .blocked { blocked = true }
+            if newTarget == .muted && target == .blocked { blocked = false }
+            target = newTarget
+            grants.clear()
+            audit(open: newTarget == .live ? connections : nil)
+        }
+    }
+
+    public func continueRecovery() {
         queue.async { [self] in
             guard !stopped else { return }
-            target = newTarget
+            recovering = false
             audit()
         }
     }
 
     public func setControlled(_ uid: String, _ controlled: Bool) {
+        invalidateAdmission()
         queue.async { [self] in
-            guard !stopped, let inventory = last?.inventory else { return }
+            guard !stopped, !recovering, let inventory = last?.inventory else { return }
+            guard controlled || (target != .blocked && !inventory.devices.contains { $0.uid == uid }) else { return }
             selection.set(uid, controlled: controlled, in: inventory)
-            defaults.set(selection.names, forKey: selectionKey)
-            if !controlled, dualMuteUIDs.remove(uid) != nil {
-                defaults.set(dualMuteUIDs.sorted(), forKey: dualMuteKey)
-            }
+            if controlled && target == .live { target = .muted; grants.clear() }
+            saveSelection()
             audit()
         }
+    }
+
+    private func saveSelection() {
+        defaults.set(selection.names, forKey: selectionKey)
+        dualMuteUIDs.formIntersection(selection.uids)
+        defaults.set(dualMuteUIDs.sorted(), forKey: dualMuteKey)
     }
 
     public func setDualMute(_ uid: String, _ enabled: Bool) {
@@ -115,40 +172,211 @@ public final class AudioSession {
         queue.sync { if rescan { audit() } }
     }
 
-    private func audit() {
+    private func persist(_ lifecycle: Lifecycle, reason: TerminationReason? = nil,
+                         restore: Set<String> = []) throws {
+        let enabled = target != .restore
+        if (!enabled || selection.uids.isEmpty) && log.journal.generation == 0 && log.journal.devices.isEmpty { return }
+        try log.update { journal in
+            journal.sessionID = sessionID
+            journal.selectedUIDs = selection.uids
+            journal.dualMuteUIDs = dualMuteUIDs
+            journal.enabled = enabled
+            journal.blocked = blocked
+            journal.lifecycle = lifecycle == .active && selection.uids.isEmpty ? .inactive : lifecycle
+            journal.terminationReason = reason
+            for uid in journal.devices.keys {
+                if restore.contains(uid) {
+                    journal.devices[uid]?.disposition = .pendingRestore
+                } else if !enabled || !selection.uids.contains(uid) || journal.devices[uid]?.disposition == .pendingRestore {
+                    journal.devices[uid]?.disposition = .awaitingUserRestore
+                }
+            }
+        }
+    }
+
+    private var lifecycle: Lifecycle {
+        target == .restore ? .inactive : (recovering ? .recovering : .active)
+    }
+
+    private func audit(open: [String: UUID]? = nil, ending: TerminationReason? = nil) {
         guard !stopped else { return }
+        let generation = commandLock.withLock { commandGeneration }
         var result = Snapshot()
         let inputs = hardware.inventory()
         let selected = target == .restore ? [] : selection.uids
-        observer.watch(inputs, selectedUIDs: selected)
         result.inventory = inputs
         result.selection = selection
-        result.target = target
+        result.requestID = requestID
         result.dualMuteUIDs = dualMuteUIDs
-        result.audio = silencer.reconcile(inputs, selectedUIDs: selected, target: target, dualMuteUIDs: dualMuteUIDs, now: clock())
-        result.awaitingReadback = silencer.awaitingReadback
-        result.dualMutedUIDs = silencer.dualMutedUIDs
-        result.deviceStates = silencer.deviceStates
-        if target != .restore { result.restoreIssues = silencer.restoreIssues }
-        result.pendingRestores = silencer.pendingUIDs.subtracting(selected).count
+        result.restoreIssues = issues
+        do {
+            try persist(ending == nil ? lifecycle : .preservingMute, reason: ending)
+            let waiting = log.journal.waiting
+            let eligible = selected.subtracting(waiting)
+            observer.watch(inputs, selectedUIDs: selected.union(waiting))
+            grants.observe(inputs, eligible: eligible, now: clock())
+            if let open { grants.open(open, selected: eligible) }
+            if target == .live && grants.live.isEmpty { target = .muted }
+            result.connections = grants.connections
+            var targets = Dictionary(uniqueKeysWithValues: selected.union(waiting).map {
+                ($0, target == .blocked ? Target.blocked : (grants.live.contains($0) ? .live : .muted))
+            })
+            func apply(_ inventory: Inventory, mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
+                silencer.reconcile(inventory, targets: targets, restoring: [], disabled: target == .restore,
+                                   dualMuteUIDs: dualMuteUIDs, now: clock(), mayOpen: mayOpen)
+            }
+            result.audio = apply(inputs)
+            // Recheck time, identity, the default and cancellation immediately
+            // before opening. Only the current audit can authorize a reconnect.
+            let verified = silencer.deviceStates
+            if target == .live, !recovering, prepared == nil,
+               let candidate = grants.eligibleDefault(in: inputs, states: verified, now: clock()) {
+                targets[candidate.uid] = .live
+                var admitted = false
+                result.audio = apply(inputs) { device in
+                    let current = self.hardware.inventory()
+                    admitted = device == candidate && current.devices == inputs.devices &&
+                        self.grants.eligibleDefault(in: current, states: verified, now: self.clock()) == candidate &&
+                        self.commandLock.withLock { self.commandGeneration == generation }
+                    return admitted
+                }
+                if admitted {
+                    grants.admit(candidate)
+                } else {
+                    targets[candidate.uid] = .muted
+                    result.audio = apply(inputs)
+                }
+            }
+            result.awaitingReadback = silencer.awaitingReadback
+            result.dualMutedUIDs = silencer.dualMutedUIDs
+            result.deviceStates = silencer.deviceStates
+            try log.recordReadback(result.deviceStates)
+        } catch {
+            grants.clear()
+            if target == .live { target = .muted }
+            // A readback commit can fail after an open. Reassert mute using
+            // only controls whose originals are already durable.
+            let owned = selected.union(log.journal.waiting).intersection(silencer.pendingUIDs)
+            let safe = Dictionary(uniqueKeysWithValues: owned.map { ($0, blocked ? Target.blocked : .muted) })
+            _ = silencer.reconcile(inputs, targets: safe, restoring: [], disabled: target == .restore,
+                                   dualMuteUIDs: dualMuteUIDs, now: clock())
+            result.deviceStates = silencer.deviceStates
+            result.audio = .error([error.localizedDescription])
+        }
+        result.target = target
+        result.waiting = log.journal.waiting
         guard last != result else { return }
         last = result
         if let publish { DispatchQueue.main.async { [result] in publish(result) } }
     }
 
-    public func stopAndRestore() {
+    /// Revoke only this UID before presenting confirmation. Cancellation leaves
+    /// its selection in place and its Live permission revoked.
+    func prepareDeselect(_ uid: String) -> InputDevice? {
+        invalidateAdmission()
+        return queue.sync {
+            guard !stopped, !recovering, target != .blocked, selection.uids.contains(uid) else { return nil }
+            prepared = uid
+            grants.revoke(uid)
+            audit()
+            return last?.inventory.devices.first { $0.uid == uid }
+        }
+    }
+
+    func finishDeselect(_ uid: String, confirmed: InputDevice?, offline: Bool) {
+        queue.async { [self] in
+            guard !stopped, prepared == uid else { return }
+            prepared = nil
+            guard !recovering, target != .blocked, confirmed != nil || offline else { audit(); return }
+            selection.set(uid, controlled: false, in: last?.inventory ?? Inventory(devices: []))
+            saveSelection()
+            if let confirmed { restoreDevices([confirmed], reason: nil) }
+            audit()
+        }
+    }
+
+    func restoreWaiting(_ device: InputDevice) {
+        queue.async { [self] in
+            guard !stopped, !recovering, target != .blocked, log.journal.waiting.contains(device.uid) else { return }
+            if target != .restore {
+                selection.set(device.uid, controlled: false, in: last?.inventory ?? Inventory(devices: []))
+                saveSelection()
+            }
+            restoreDevices([device], reason: nil)
+            audit()
+        }
+    }
+
+    // Authority to restore expires on disconnect or identity change. A failed
+    // or interrupted restore always needs a new user decision on reconnect.
+    private func restoreDevices(_ devices: [InputDevice], reason: TerminationReason?) {
+        var remaining = Dictionary(uniqueKeysWithValues: devices.filter {
+            log.journal.devices[$0.uid] != nil
+        }.map { ($0.uid, $0) })
+        issues = []
+        do {
+            try persist(reason == nil ? lifecycle : .restoring, reason: reason, restore: Set(remaining.keys))
+            for attempt in 0..<8 where !remaining.isEmpty {
+                let current = hardware.inventory()
+                for (uid, device) in remaining {
+                    guard current.devices.contains(where: {
+                        $0.uid == uid && $0.object == device.object && $0.channels == device.channels
+                    }) else {
+                        remaining[uid] = nil
+                        continue
+                    }
+                    do {
+                        try silencer.restore(device, now: clock())
+                        if !silencer.pendingUIDs.contains(uid) { remaining[uid] = nil }
+                    } catch {
+                        if attempt == 7 { issues.append("\(device.name) — \(error.localizedDescription)") }
+                    }
+                }
+                if !remaining.isEmpty && attempt < 7 { wait(0.08) }
+            }
+            try persist(reason == nil ? lifecycle : .completed, reason: reason)
+        } catch { issues.append(error.localizedDescription) }
+    }
+
+    func disableAndRestore(requestID: UInt64) {
+        invalidateAdmission()
+        queue.async { [self] in
+            guard !stopped else { return }
+            self.requestID = requestID
+            recovering = false
+            grants.clear()
+            target = .restore
+            restoreDevices(hardware.inventory().devices, reason: .userDisable)
+            audit()
+        }
+    }
+
+    public func stopAndRestore() { stop(reason: .userQuit) }
+
+    public func stop(reason: TerminationReason) {
+        invalidateAdmission()
         queue.sync {
-            stopped = true
+            guard !stopped else { return }
             timer?.cancel()
             publish = nil
-            // HAL writes can settle after the initial read. Keep unresolved
-            // entries on disk, including devices that are no longer attached.
-            for attempt in 0..<8 {
-                let inputs = hardware.inventory()
-                _ = silencer.reconcile(inputs, selectedUIDs: [], target: .restore, now: clock())
-                if silencer.pendingUIDs.isDisjoint(with: inputs.devices.map(\.uid)) && inputs.issues.isEmpty { break }
-                if attempt < 7 { wait(0.08) }
+            grants.clear()
+            let enabled = target != .restore
+            let restore = ProtectionPolicy.shouldRestore(reason, blocked: enabled && blocked, recovering: recovering)
+            if restore && (enabled || reason.explicitRestore) {
+                let devices = hardware.inventory().devices.filter {
+                    reason.explicitRestore || log.journal.devices[$0.uid]?.disposition == .controlled
+                }
+                target = .restore
+                restoreDevices(devices, reason: reason)
+            } else {
+                if enabled { target = blocked ? .blocked : .muted }
+                for attempt in 0..<8 {
+                    audit(ending: reason)
+                    guard case .error = last?.audio, attempt < 7 else { break }
+                    wait(0.08)
+                }
             }
+            stopped = true
         }
     }
 }

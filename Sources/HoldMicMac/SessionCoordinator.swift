@@ -30,10 +30,15 @@ public final class SessionCoordinator: ObservableObject {
         didSet { defaults.set(delay, forKey: "releaseDelay") }
     }
     public var changed: () -> Void = {}
-    public let recovering: Bool
+    @Published public private(set) var recovering: Bool
+    private var requestID: UInt64 = 0
+    private var pressConnections: [String: UUID] = [:]
+    private var confirming = false
+    private var stopped = false
 
     public var indicator: Indicator {
         if machine.intent == .standby && !listening && !registered && !shortcut.canPoll && snapshot.audio == .muted { return .error }
+        if snapshot.deviceStates.values.contains(.live) { return .live }
         return presentation.indicator
     }
     public var enabled: Bool { machine.intent != .disabled }
@@ -58,7 +63,7 @@ public final class SessionCoordinator: ObservableObject {
         self.keys = keys
         audio = try session ?? AudioSession(folder: folder, defaults: defaults)
         recovering = audio.needsRecovery
-        let enabled = ProtectionPolicy.enabled(recovering: recovering, disabled: defaults.bool(forKey: "disabled"))
+        let enabled = !defaults.bool(forKey: "disabled")
         let mode = Mode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .pushToTalk
         machine = TalkMachine(mode: mode, enabled: enabled,
                               blocked: enabled && defaults.bool(forKey: "blocked"))
@@ -72,11 +77,16 @@ public final class SessionCoordinator: ObservableObject {
         if defaults.object(forKey: "releaseDelay") != nil {
             delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
         }
-        if recovering { defaults.set(true, forKey: "disabled") }
         keys.send = { [weak self] event in self?.send(event) }
         audio.start(target: machine.target) { [weak self] result in
-            guard let self else { return }
+            guard let self, !self.stopped, result.requestID == self.requestID else { return }
             self.snapshot = result
+            if (self.machine.target == .live && result.target != .live) ||
+                (self.machine.pressedAt != nil && !self.pressConnections.contains {
+                    result.connections[$0.key] == $0.value
+                }) {
+                self.send(.interrupted)
+            }
             self.refreshPresentation()
         }
         refreshKeys()
@@ -92,31 +102,47 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     public func send(_ event: TalkMachine.Event) {
+        guard !stopped else { return }
+        switch event {
+        case .disable: return // lifecycle command only
+        case .interrupted, .mute: break
+        default:
+            guard !recovering, !confirming else { return }
+        }
         switch event {
         case .down, .soloDown, .open:
-            guard !snapshot.controlledInputs.isEmpty else { return }
+            guard !snapshot.connections.isEmpty else { return }
         default: break
         }
         var next = machine
         next.handle(event, now: now, delay: delay)
         if case .enable = event, defaults.bool(forKey: "blocked") { next.handle(.block, now: now) }
         let newPress = machine.pressedAt == nil && next.pressedAt != nil
-        if newPress || (next.target == .live && machine.target != .live) {
+        let explicitOpen: Bool
+        if case .open = event { explicitOpen = next.target == .live } else { explicitOpen = false }
+        if newPress || explicitOpen || (next.target == .live && machine.target != .live) {
             if let issue = keys.sessionIssue {
                 interrupt(issue)
                 return
             }
             shortcutIssue = nil
         }
-        guard next != machine else { return }
+        guard next != machine || explicitOpen else { return }
+        if newPress { pressConnections = snapshot.connections }
+        let connections = explicitOpen ? snapshot.connections : pressConnections
+        if next.pressedAt == nil { pressConnections = [:] }
         let old = machine
         machine = next
         keys.held = next.pressedAt != nil
-        if old.target != next.target { audio.set(next.target) }
+        if old.target != next.target || explicitOpen {
+            requestID &+= 1
+            audio.set(next.target, connections: connections, requestID: requestID)
+        }
         if (old.intent == .disabled) != (next.intent == .disabled) ||
            (old.intent == .blocked) != (next.intent == .blocked) {
             defaults.set(!enabled, forKey: "disabled")
-            defaults.set(next.intent == .blocked, forKey: "blocked")
+            if next.intent == .blocked { defaults.set(true, forKey: "blocked") }
+            if case .unblock = event { defaults.set(false, forKey: "blocked") }
             refreshKeys()
         }
         refreshPresentation()
@@ -130,7 +156,7 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     private func tick() {
-        if enabled && machine.intent != .blocked {
+        if enabled && !recovering && !confirming && machine.intent != .blocked {
             keys.auditHeldKey()
         }
         if machine.pressedAt != nil || machine.deadline != nil { send(.timer) }
@@ -150,7 +176,7 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     public func refreshKeys(request: Bool = false) {
-        if enabled && machine.intent != .blocked { keys.start(request: request) }
+        if enabled && !recovering && !confirming && machine.intent != .blocked { keys.start(request: request) }
         else { keys.stop() }
         if listening != keys.listening || registered != keys.registered {
             listening = keys.listening
@@ -160,10 +186,23 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     public func canToggle(selected: Bool, available: Bool) -> Bool {
-        ProtectionPolicy.canToggle(selected: selected, available: available, intent: machine.intent)
+        !recovering && !confirming && ProtectionPolicy.canToggle(selected: selected, available: available, intent: machine.intent)
     }
 
-    public func setControlled(_ uid: String, _ controlled: Bool) {
+    public func setControlled(_ uid: String, _ controlled: Bool, confirm: () -> Bool) {
+        guard !recovering, !confirming, !stopped else { return }
+        if !controlled {
+            guard machine.intent != .blocked else { return }
+            confirming = true
+            refreshKeys()
+            if machine.pressedAt != nil { send(.interrupted) }
+            let device = audio.prepareDeselect(uid)
+            let accepted = device != nil && (!enabled || confirm())
+            audio.finishDeselect(uid, confirmed: accepted ? device : nil, offline: device == nil)
+            confirming = false
+            refreshKeys()
+            return
+        }
         // Adding a mic should never unmute it as a side effect of checking a box.
         if controlled && machine.target == .live { send(.configure(machine.mode)) }
         audio.setControlled(uid, controlled)
@@ -204,9 +243,38 @@ public final class SessionCoordinator: ObservableObject {
         if paused { send(.interrupted) }
     }
 
-    public func stop() {
+    public func restoreWaiting(_ uid: String) {
+        guard !recovering, !confirming, machine.target != .blocked, snapshot.waiting.contains(uid),
+              let device = snapshot.inventory.devices.first(where: { $0.uid == uid }) else { return }
+        audio.restoreWaiting(device)
+    }
+
+    public func continueRecovery() {
+        guard recovering else { return }
+        recovering = false
+        audio.continueRecovery()
+        keys.resetHold()
+        refreshKeys()
+        refreshPresentation()
+    }
+
+    public func disableAndRestore() {
+        guard enabled && !stopped else { return }
+        recovering = false
+        machine = TalkMachine(mode: machine.mode, enabled: false)
+        keys.held = false
+        pressConnections = [:]
+        defaults.set(true, forKey: "disabled")
+        requestID &+= 1
+        audio.disableAndRestore(requestID: requestID)
+        refreshKeys()
+        refreshPresentation()
+    }
+
+    public func stop(reason: TerminationReason) {
+        stopped = true
         timer?.invalidate()
         keys.stop()
-        audio.stopAndRestore()
+        audio.stop(reason: reason)
     }
 }

@@ -21,6 +21,7 @@ final class Fixture {
                                  wait: clock.advance, automatic: false)
         let model = try Model(folder: folder, defaults: defaults, session: audio,
                               keys: keys, clock: clock.read, automatic: false)
+        model.confirmDeselect = { true }
         flush()
         return model
     }

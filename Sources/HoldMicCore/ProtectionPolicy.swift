@@ -1,6 +1,18 @@
+public enum TerminationReason: String, Codable {
+    case userQuit, userDisable, logout, shutdown, restart, updating, unexpected
+
+    public var explicitRestore: Bool { self == .userQuit || self == .userDisable }
+}
+
 public enum ProtectionPolicy {
-    public static func enabled(recovering: Bool, disabled: Bool) -> Bool {
-        !recovering && !disabled
+    public static func shouldRestore(_ reason: TerminationReason, blocked: Bool, recovering: Bool) -> Bool {
+        if reason.explicitRestore { return true }
+        if blocked || recovering { return false }
+        return reason == .logout || reason == .shutdown || reason == .restart
+    }
+
+    public static func interrupted(_ journal: Journal) -> Bool {
+        journal.enabled && (journal.lifecycle == .active || journal.lifecycle == .recovering)
     }
 
     public static func canToggle(selected: Bool, available: Bool, intent: TalkMachine.Intent) -> Bool {

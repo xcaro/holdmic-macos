@@ -26,7 +26,7 @@ public enum Indicator: String, CaseIterable {
         case (_, .idle): self = .idle
         case (_, .noDevice): self = .noDevice
         case (.disabled, .disabled): self = .disabled
-        case (.live, .live): self = .live
+        case (.live, .live), (.live, .mixed): self = .live
         case (.blocked, .muted): self = .blocked
         case (.muted, .muted): self = .muted
         case (.standby, .muted): self = .standby

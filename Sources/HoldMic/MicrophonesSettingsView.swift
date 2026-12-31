@@ -22,7 +22,7 @@ struct MicrophonesSettingsView: View {
                     }
                 }
 
-                Text("One shortcut controls all selected mics. When HoldMic is enabled, selecting a mic mutes the group. Deselecting a mic restores its original mute and volume.")
+                Text("One shortcut controls all selected mics. When HoldMic is enabled, selecting a mic mutes the group. Restoring can unmute a mic. Disconnected mics wait for you to choose Restore.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 2)
@@ -67,7 +67,11 @@ struct MicrophonesSettingsView: View {
             .toggleStyle(.checkbox)
             .disabled(!model.canToggle(mic))
 
-            if mic.selected {
+            if model.snapshot.waiting.contains(mic.id) {
+                Button("Restore") { model.restoreWaiting(mic.id) }
+                    .disabled(!model.canRestore || !mic.available)
+                    .help("Restore the original settings. This may unmute the microphone.")
+            } else if mic.selected {
                 Toggle("Use dual mute every time", isOn: Binding(
                     get: { model.snapshot.dualMuteUIDs.contains(mic.id) },
                     set: { model.setDualMute(mic, $0) }))
