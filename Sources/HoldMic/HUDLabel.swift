@@ -6,10 +6,18 @@ struct HUDLabel: View {
     let state: Indicator
     let style: HUDStyle
     var preview = false
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var compact: Bool { style == .compactGlass }
-    private var frosted: Bool { style == .frostedGlass }
+
+    private var hudScheme: ColorScheme {
+        switch style {
+        case .flat: return .dark
+        case .frostedGlass: return .light
+        case .liquidGlass, .compactGlass: return scheme
+        }
+    }
 
     private var palette: (accent: Color, deep: Color, orb: Color) {
         switch state {
@@ -20,7 +28,10 @@ struct HUDLabel: View {
         }
     }
 
-    private var accent: Color { frosted ? palette.deep : palette.accent }
+    private var accent: Color { hudScheme == .light ? palette.deep : palette.accent }
+    private var textShadow: Color {
+        style == .liquidGlass && hudScheme == .dark ? Color(rgb: 0x080918).opacity(0.31) : .clear
+    }
 
     var body: some View {
         HStack(spacing: compact ? 10 : 5) {
@@ -58,9 +69,8 @@ struct HUDLabel: View {
                 Text(state == .noDevice ? "No Mic" : state.rawValue)
                     .font(.system(size: 15, weight: .medium))
                     .tracking(-0.12)
-                    .foregroundStyle(frosted ? Color(rgb: 0x151A2C) : .white)
-                    .shadow(color: style == .liquidGlass ? Color(rgb: 0x080918).opacity(0.31) : .clear,
-                            radius: 2, y: 1)
+                    .foregroundStyle(hudScheme == .light ? Color(rgb: 0x151A2C) : .white)
+                    .shadow(color: textShadow, radius: 2, y: 1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity)
@@ -71,7 +81,10 @@ struct HUDLabel: View {
         .padding(.leading, compact ? 0 : 7)
         .padding(.trailing, compact ? 0 : 15)
         .frame(width: style.size.width, height: style.size.height)
-        .background { HUDBackdrop(style: style, preview: preview) }
+        .background {
+            HUDBackdrop(style: style, preview: preview)
+                .environment(\.colorScheme, hudScheme)
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("HoldMic " + state.rawValue)
     }

@@ -40,7 +40,9 @@ struct HUDSettingsView: View {
                         Spacer()
                         Picker("HUD style", selection: $model.hudStyle) {
                             ForEach(HUDStyle.allCases, id: \.self) { style in
-                                Text(style.title).tag(style)
+                                Text(style.isAvailable ? style.title : "\(style.title) (macOS 26+)")
+                                    .tag(style)
+                                    .selectionDisabled(!style.isAvailable)
                             }
                         }
                         .labelsHidden()
