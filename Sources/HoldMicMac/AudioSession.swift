@@ -20,13 +20,17 @@ public struct Snapshot: Equatable {
 // tracking, settings, and the event tap.
 public final class AudioSession {
     private let queue = DispatchQueue(label: "HoldMic.audio", qos: .userInitiated)
-    private let hardware = Hardware()
+    private let hardware: AudioHardware
+    private let clock: () -> TimeInterval
+    private let wait: (TimeInterval) -> Void
+    private let automatic: Bool
     private let silencer: Silencer
     private var selection: Selection
     private var dualMuteUIDs: Set<String>
     private var target = Target.restore
     private var timer: DispatchSourceTimer?
-    private lazy var observer = InputObserver(queue: queue) { [weak self] in self?.scheduleAudit() }
+    private let observe: (DispatchQueue, @escaping () -> Void) -> InventoryObserver
+    private lazy var observer = observe(queue) { [weak self] in self?.scheduleAudit() }
     private var scheduled = false
     private var stopped = false
     private var last: Snapshot?
@@ -36,19 +40,30 @@ public final class AudioSession {
     private let dualMuteKey = "dualMuteInputs"
     public let needsRecovery: Bool
 
-    public init(folder: URL, defaults: UserDefaults = .standard) throws {
+    public init(folder: URL, defaults: UserDefaults = .standard,
+                hardware: AudioHardware = Hardware(),
+                observe: @escaping (DispatchQueue, @escaping () -> Void) -> InventoryObserver = InputObserver.init,
+                clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+                wait: @escaping (TimeInterval) -> Void = Thread.sleep(forTimeInterval:),
+                automatic: Bool = true) throws {
+        self.hardware = hardware
+        self.clock = clock
+        self.wait = wait
+        self.automatic = automatic
         self.defaults = defaults
         // The old priority list contains unchosen system defaults. Never import it.
         selection = Selection(names: defaults.dictionary(forKey: selectionKey) as? [String: String] ?? [:])
         dualMuteUIDs = Set(defaults.stringArray(forKey: dualMuteKey) ?? []).intersection(selection.uids)
         silencer = try Silencer(io: hardware, recoveryFile: folder.appendingPathComponent("recovery.json"))
         needsRecovery = !silencer.pendingUIDs.isEmpty
+        self.observe = observe
     }
 
     public func start(target: Target, publish: @escaping (Snapshot) -> Void) {
         queue.async { [self] in
             self.target = target
             self.publish = publish
+            guard automatic else { audit(); return }
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(50))
             timer.setEventHandler { [weak self] in self?.audit() }
@@ -96,6 +111,10 @@ public final class AudioSession {
         }
     }
 
+    func synchronize(rescan: Bool = false) {
+        queue.sync { if rescan { audit() } }
+    }
+
     private func audit() {
         guard !stopped else { return }
         var result = Snapshot()
@@ -106,7 +125,7 @@ public final class AudioSession {
         result.selection = selection
         result.target = target
         result.dualMuteUIDs = dualMuteUIDs
-        result.audio = silencer.reconcile(inputs, selectedUIDs: selected, target: target, dualMuteUIDs: dualMuteUIDs)
+        result.audio = silencer.reconcile(inputs, selectedUIDs: selected, target: target, dualMuteUIDs: dualMuteUIDs, now: clock())
         result.awaitingReadback = silencer.awaitingReadback
         result.dualMutedUIDs = silencer.dualMutedUIDs
         result.deviceStates = silencer.deviceStates
@@ -126,9 +145,9 @@ public final class AudioSession {
             // entries on disk, including devices that are no longer attached.
             for attempt in 0..<8 {
                 let inputs = hardware.inventory()
-                _ = silencer.reconcile(inputs, selectedUIDs: [], target: .restore)
+                _ = silencer.reconcile(inputs, selectedUIDs: [], target: .restore, now: clock())
                 if silencer.pendingUIDs.isDisjoint(with: inputs.devices.map(\.uid)) && inputs.issues.isEmpty { break }
-                if attempt < 7 { Thread.sleep(forTimeInterval: 0.08) }
+                if attempt < 7 { wait(0.08) }
             }
         }
     }

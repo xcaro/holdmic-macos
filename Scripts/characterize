@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="$PWD/.build/characterization"
+mkdir -p "$out"
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/clang-cache"
+compile() {
+    xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macosx14.0" -I "$out" -L "$out" "$@"
+}
+for name in HoldMicCore HoldMicAudio HoldMicMac; do
+    compile -module-name "$name" -enable-testing -emit-module -emit-module-path "$out/$name.swiftmodule" \
+        -emit-library -static Sources/"$name"/*.swift -o "$out/lib$name.a"
+done
+compile -parse-as-library Sources/HoldMic/Model.swift Tests/Characterization/{Support/,}*.swift \
+    -lHoldMicMac -lHoldMicAudio -lHoldMicCore -o "$out/characterize"
+"$out/characterize"

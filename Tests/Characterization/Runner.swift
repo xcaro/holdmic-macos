@@ -1,0 +1,37 @@
+import Foundation
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
+func check(_ condition: @autoclosure () throws -> Bool, file: StaticString = #fileID, line: UInt = #line) throws {
+    if try !condition() { throw Failure("\(file):\(line)") }
+}
+
+private var passed = 0
+private var failed = 0
+
+func test(_ id: String, _ body: (Fixture) throws -> Void) {
+    do {
+        try body(Fixture())
+        passed += 1
+        print("PASS \(id)")
+    } catch {
+        failed += 1
+        print("FAIL \(id) — \(error)")
+    }
+}
+
+@main enum Runner {
+    static func main() {
+        microphoneBehavior()
+        recoveryBehavior()
+        shortcutBehavior()
+        presentationBehavior()
+        lifecycleBehavior()
+        compatibilityBehavior()
+        print("\(passed) passed, \(failed) failed")
+        if failed != 0 { exit(1) }
+    }
+}
