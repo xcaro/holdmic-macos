@@ -18,6 +18,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private lazy var settings = SettingsWindow(model: model)
 
     private lazy var header = NSHostingView(rootView: StatusMenuHeader(model: model))
+    private lazy var retryItem = command("Retry Crash Protection", #selector(retry), "arrow.clockwise")
     private lazy var permissionItem = command("Enable Input Monitoring…", #selector(permission), "keyboard")
     private lazy var enableItem = command("Enable HoldMic", #selector(enable), "power")
     private lazy var unblockItem = command("Unblock", #selector(unblock), "lock.open")
@@ -98,7 +99,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             emptyItem.isEnabled = false
             menu.items = [
                 status, .separator(),
-                enableItem, unblockItem, muteItem, liveItem, blockItem, permissionItem, actionSeparator,
+                enableItem, unblockItem, muteItem, liveItem, blockItem, permissionItem, retryItem, actionSeparator,
                 microphoneSection, emptyItem, .separator(),
                 command("Settings…", #selector(showSettings), "gearshape", key: ","),
                 disableItem,
@@ -135,6 +136,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let blocked = machine.intent == .blocked
         let active = model.enabled && !blocked && !model.recovering
         let hasSelection = !snapshot.selection.names.isEmpty
+        retryItem.isHidden = !model.privacyEnabled || model.watchdogStatus != .unavailable
         permissionItem.isHidden = !active || model.listening
         enableItem.isHidden = model.enabled
         unblockItem.isHidden = !blocked
@@ -142,7 +144,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         liveItem.isHidden = !active || (machine.target == .live && snapshot.mixedSummary == nil) || snapshot.connections.isEmpty
         blockItem.isHidden = !active || !hasSelection
         disableItem.isHidden = !model.enabled
-        actionSeparator.isHidden = [permissionItem, enableItem, unblockItem, liveItem, muteItem, blockItem]
+        actionSeparator.isHidden = [retryItem, permissionItem, enableItem, unblockItem, liveItem, muteItem, blockItem]
             .allSatisfy(\.isHidden)
 
         updateMicrophones(snapshot)
@@ -221,6 +223,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         settings.show(forInputMonitoring: true)
         model.refreshKeys(request: true)
     }
+    @objc private func retry() { model.retryWatchdog() }
     @objc private func enable() { model.send(.enable) }
     @objc private func disable() { model.disableAndRestore() }
     @objc private func mute() { model.send(.mute) }

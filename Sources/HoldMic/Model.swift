@@ -71,6 +71,13 @@ final class Model: ObservableObject {
     var onlyWhenAlone: Bool { session.onlyWhenAlone }
     var enabled: Bool { session.enabled }
     var recovering: Bool { session.recovering }
+    var privacyEnabled: Bool {
+        get { session.privacyEnabled }
+        set { session.setPrivacy(newValue) }
+    }
+    var watchdogStatus: WatchdogStatus { session.watchdogStatus }
+    func retryWatchdog() { session.retryWatchdog() }
+    var recoveredPrivately: Bool { session.privacyRecovered }
     var indicator: Indicator { session.indicator }
     var shortcutStatus: String { session.shortcutStatus }
     var delay: TimeInterval {
@@ -117,10 +124,10 @@ final class Model: ObservableObject {
 
     init(folder: URL, defaults: UserDefaults = .standard, session: AudioSession? = nil,
          keys: ShortcutSource = GlobalKeys(), clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         automatic: Bool = true) throws {
+         automatic: Bool = true, watchdog: WatchdogController? = nil) throws {
         self.defaults = defaults
         self.session = try SessionCoordinator(folder: folder, defaults: defaults, session: session,
-                                              keys: keys, clock: clock, automatic: automatic)
+                                              keys: keys, clock: clock, automatic: automatic, watchdog: watchdog)
         hudStyle = HUDStyle.load(from: defaults)
         hudLayout = HUDLayout.load(from: defaults)
         if let value = defaults.string(forKey: "menuBarStyle"), let style = MenuBarStyle(rawValue: value) {

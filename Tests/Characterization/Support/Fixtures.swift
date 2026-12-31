@@ -13,14 +13,17 @@ final class Fixture {
     init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     let keys = FakeSystemEvents()
     let observer = FakeInventory()
+    let helper = FakeWatchdog()
+    var watchdog: WatchdogController!
     var audio: AudioSession!
     func launch(selected: [String: String]? = ["a": "A"]) throws -> Model {
         if let selected { defaults.set(selected, forKey: "controlledInputs") }
         audio = try AudioSession(folder: folder, defaults: defaults, hardware: io,
                                  observe: { [observer] _, _ in observer }, clock: clock.read,
                                  wait: clock.advance, automatic: false)
+        watchdog = WatchdogController(automatic: false, clock: clock.read, launch: helper.launch)
         let model = try Model(folder: folder, defaults: defaults, session: audio,
-                              keys: keys, clock: clock.read, automatic: false)
+                              keys: keys, clock: clock.read, automatic: false, watchdog: watchdog)
         model.confirmDeselect = { true }
         flush()
         return model
@@ -31,6 +34,7 @@ final class Fixture {
         audio.synchronize()
         if let inputs { io.inputs = inputs }
         audio.synchronize(rescan: inputs != nil)
+        watchdog.synchronize()
         var done = false
         DispatchQueue.main.async { done = true }
         while !done { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }

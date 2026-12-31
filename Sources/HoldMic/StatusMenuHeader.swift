@@ -19,6 +19,16 @@ struct StatusMenuHeader: View {
         shortcut = model.enabled ? key : nil
 
         var notices = [String]()
+        if model.privacyEnabled, let warning = model.watchdogStatus.warning { notices.append(warning) }
+        if model.enabled, !snapshot.selection.disconnected(in: snapshot.inventory).isEmpty {
+            notices.append("Microphone disconnected. HoldMic will retry when it reconnects.")
+        }
+        if model.recoveredPrivately && model.enabled && model.machine.target != .live {
+            let verified = !snapshot.selection.uids.isEmpty && snapshot.audio == .muted &&
+                snapshot.selection.uids.allSatisfy { snapshot.deviceStates[$0] == .muted }
+            notices.append(verified ? "Recovery complete. Selected microphones are muted."
+                                    : "Couldn’t confirm that all selected microphones are muted.")
+        }
         if case .error(let reasons) = snapshot.audio {
             notices.append(contentsOf: reasons)
         }

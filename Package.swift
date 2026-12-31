@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "HoldMic", targets: ["HoldMic"]),
+        .executable(name: "HoldMicWatchdog", targets: ["HoldMicWatchdog"]),
         .executable(name: "mic-inspect", targets: ["MicInspect"]),
     ],
     targets: [
@@ -13,6 +14,7 @@ let package = Package(
         .target(name: "HoldMicAudio", dependencies: ["HoldMicCore"]),
         .target(name: "HoldMicMac", dependencies: ["HoldMicCore", "HoldMicAudio"]),
         .executableTarget(name: "HoldMic", dependencies: ["HoldMicMac", "HoldMicCore"]),
+        .executableTarget(name: "HoldMicWatchdog", dependencies: ["HoldMicCore", "HoldMicAudio"]),
         .executableTarget(name: "MicInspect", dependencies: ["HoldMicAudio"]),
         .testTarget(name: "HoldMicTests", dependencies: ["HoldMicCore", "HoldMicAudio", "HoldMicMac", "HoldMic"]),
     ]

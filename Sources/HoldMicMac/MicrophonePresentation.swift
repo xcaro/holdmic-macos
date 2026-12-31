@@ -10,7 +10,8 @@ public struct MicrophonePresentation {
 
     public init() {}
 
-    public mutating func update(machine: TalkMachine, snapshot: Snapshot, now: TimeInterval) {
+    public mutating func update(machine: TalkMachine, snapshot: Snapshot, now: TimeInterval, current: Bool = true) {
+        if !current { feedback = nil }
         let previous = target
         target = machine.target
         switch (previous, target) {
@@ -42,6 +43,10 @@ public struct MicrophonePresentation {
         }
 
         deadline = nil
+        guard current else {
+            indicator = snapshot.deviceStates.values.contains(.live) ? .live : .error
+            return
+        }
         indicator = target == .blocked && snapshot.target != .blocked
             ? .error : Indicator(intent: machine.intent, observed: snapshot.audio)
         feedback = MicrophoneFeedback(machine: machine, confirmedTarget: snapshot.target, audio: snapshot.audio)

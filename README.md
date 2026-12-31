@@ -4,7 +4,7 @@
 
 HoldMic is a menu bar app for macOS 14 or later. Use one shortcut to control one or more microphones. Hold the key to talk, hold it to mute, or press it to toggle. HoldMic never records audio, changes audio output, or requires administrator privileges.
 
-**HoldMic controls only the microphones you select.** It leaves the default macOS input unchanged. On first launch, no mics are selected. **End any active calls before testing.** When HoldMic is enabled, selecting a mic immediately sends a mute request. The defaults are **Push to Talk**, **Right Option**, and a 150 ms release delay.
+**HoldMic controls selected microphones and any devices still awaiting recovery.** It leaves the default macOS input unchanged. On first launch, no mics are selected. **End any active calls before testing.** When HoldMic is enabled, selecting a mic immediately sends a mute request. The defaults are **Push to Talk**, **Right Option**, and a 150 ms release delay.
 
 ## Using a virtual microphone
 
@@ -27,7 +27,7 @@ open dist/HoldMic.app
 ```
 
 - `mic-inspect` is read-only. An asterisk (`*`) marks the default input. Each `main` or `chN` line shows mute and volume. The markers mean writable (`rw`), read-only (`ro`), property unavailable (`—`), or read failed (`?`).
-- `build-app` builds a release for your Mac's architecture, creates an `LSUIElement` bundle, signs it ad hoc, and verifies the signature. Set the `CODE_SIGN_IDENTITY` environment variable to use an existing signing identity. Local builds are not notarized.
+- `build-app` builds a release for your Mac's architecture, creates an `LSUIElement` bundle, signs the embedded helper and app ad hoc, and verifies both signatures. Set the `CODE_SIGN_IDENTITY` environment variable to use an existing signing identity. Local builds are not notarized.
 - Run the app bundle so macOS can identify it when granting permissions. Keep it at a stable path. You may need to grant permissions again after rebuilding with an ad hoc signature.
 - The app icon is included in `Resources/HoldMic.icns`. If you edit the Core Graphics drawing in `Scripts/DrawIcon.swift`, run `./Scripts/make-icon` before repackaging the app.
 
@@ -116,8 +116,8 @@ With full access, `Input Monitoring granted` and `Keyboard event tap enabled` bo
 
 - HoldMic uses the device's own controls. It installs no driver, creates no virtual mic, and uses neither hog mode nor audio stream processing. Other apps can still open the device. **If Zoom, Meet, or Discord uses a different mic, that mic can still transmit audio while HoldMic shows Muted or Blocked.** Check the actual input used by your calling app or mixer.
 - If mute or volume controls cannot cover all channels, the device appears dimmed with **No mute or gain control**. If a selected mic loses these controls, HoldMic shows **Error**. Some devices map a volume scalar of zero to a minimum gain that is still audible. HoldMic never measures the audio signal.
-- Sleep, switching users, locking the screen, Secure Input, a missed key release, or losing the event tap can interrupt speech. Screen lock detection relies on public system signals and varies by macOS version. Test it on your Mac. Holding a key continuously for 120 seconds also triggers mute.
-- HoldMic stores recovery data in `~/Library/Application Support/HoldMic/recovery.json`. An interrupted enabled session first requests mute or reapplies Blocked. Review the result before choosing **Continue Using HoldMic** or **Restore and Disable**. An unfinished restore waits for an explicit decision. HoldMic migrates saved microphone levels and mute states to journal v2. Older builds cannot read this format. If the file is corrupt, HoldMic stops before writing to any device. Keep the file until recovery is complete.
+- Sleep, switching users, locking the screen, Secure Input, a missed key release, or losing the event tap can interrupt speech. Screen lock detection combines session and display signals, window metadata and best-effort lock notifications. Its reliability varies by macOS version. Test it on your Mac. Holding a key continuously for 120 seconds also triggers mute.
+- HoldMic stores recovery data in `~/Library/Application Support/HoldMic/recovery.json`. An interrupted enabled session first requests mute or reapplies Blocked. In Default mode, review the result before choosing **Continue Using HoldMic** or **Restore and Disable**. An unfinished restore waits for an explicit decision. HoldMic migrates saved microphone levels and mute states to journal v2. Older builds cannot read this format. If the file is corrupt, HoldMic stops before writing to any device. Keep the file until recovery is complete.
 - Before testing an older build, end all calls, finish pending restores in the current build, and quit HoldMic. Check that the helper has exited. Use a separate macOS account with a test mic and leave the v2 file in the original account.
 - HoldMic remembers your mic selection across launches.
 
@@ -141,10 +141,18 @@ Make a test call to a second device or use a playback test. Leave your calling a
 
 Unit tests use simulated devices for writes. The Core Audio integration test only reads the device list and registers listeners. The checklist above still requires real devices and calling apps.
 
+## Privacy & Safety
+
+Turn on **Settings → General → Keep microphones muted after interruptions** for best-effort protection. The switch defaults to off. It leaves Launch at Login and the current microphone state unchanged. With Privacy on, returning devices stay muted until a fresh user action. System termination preserves mute and originals. **Disable and Restore** and **Quit and Restore** can still open the microphone.
+
+An embedded helper runs only while Privacy and HoldMic are enabled with at least one selected input, including while Blocked or temporarily disconnected. It can request mute and zero gain after a crash. It never restarts HoldMic. macOS may terminate both processes, and some devices reset before HoldMic opens again. If protection becomes unavailable, controls keep working. After three automatic retries, choose **Retry** under General or **Retry Crash Protection** in the menu.
+
+On launch after interruption, Privacy checks mute and reports the result in the menu. Default mode asks you to continue or restore and disable.
+
 ## Recovery and reconnect
 
 A known logout, shutdown or restart normally restores connected controlled inputs. Blocked takes priority and preserves mute and originals. Sleep, session loss, a cancelled shutdown and unknown termination request mute. Hardware can reset before HoldMic runs again.
 
 After a disconnect the returning input must first be muted and verified. In Default mode, it can join a surviving Live session only if it becomes the macOS Default Input within the first three seconds. HoldMic never changes the default. A mixed group shows the Live icon and per-device counts. Mute affects the whole group. Go Live grants a fresh request to eligible connected devices. Losing the last Live input ends that session.
 
-Run ./Scripts/characterize for the hardware-free checks with the macOS Command Line Tools.
+Run `./Scripts/characterize` for the hardware-free checks with the macOS Command Line Tools.

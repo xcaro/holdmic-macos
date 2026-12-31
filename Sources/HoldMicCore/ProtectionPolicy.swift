@@ -5,10 +5,14 @@ public enum TerminationReason: String, Codable {
 }
 
 public enum ProtectionPolicy {
-    public static func shouldRestore(_ reason: TerminationReason, blocked: Bool, recovering: Bool) -> Bool {
+    public static func shouldRestore(_ reason: TerminationReason, blocked: Bool, recovering: Bool, privacy: Bool) -> Bool {
         if reason.explicitRestore { return true }
-        if blocked || recovering { return false }
+        if blocked || recovering || privacy { return false }
         return reason == .logout || reason == .shutdown || reason == .restart
+    }
+
+    public static func shouldRunWatchdog(privacy: Bool, enabled: Bool, selected: Set<String>) -> Bool {
+        privacy && enabled && !selected.isEmpty
     }
 
     public static func interrupted(_ journal: Journal) -> Bool {

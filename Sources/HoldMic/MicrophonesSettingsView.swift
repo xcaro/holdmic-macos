@@ -67,6 +67,11 @@ struct MicrophonesSettingsView: View {
             .toggleStyle(.checkbox)
             .disabled(!model.canToggle(mic))
 
+            if !mic.available && model.snapshot.inventory.devices.contains(where: { $0.uid == mic.id }) {
+                Text("This microphone has no writable mute or gain control.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             if model.snapshot.waiting.contains(mic.id) {
                 Button("Restore") { model.restoreWaiting(mic.id) }
                     .disabled(!model.canRestore || !mic.available)
