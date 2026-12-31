@@ -19,7 +19,7 @@ func compatibilityBehavior() {
         m.unmuteSound = .none
         m.playSounds = true
         m.alwaysShowHUDWhileLive = true
-        m.menuBarStyle = .circle
+        m.menuBarStyle = .badge
         m.delay = 0.35
         m.setDualMute(m.snapshot.microphones[0], true)
         f.flush()
@@ -32,7 +32,7 @@ func compatibilityBehavior() {
         try check(next.shortcut == .function && !next.onlyWhenAlone && next.machine.mode == .hybrid)
         try check(!next.showHUD && next.playSounds && next.alwaysShowHUDWhileLive && next.delay == 0.35)
         try check(next.muteSound == .morse && next.unmuteSound == .none)
-        try check(next.hudLayout == m.hudLayout && next.hudStyle == .flat && next.menuBarStyle == .circle)
+        try check(next.hudLayout == m.hudLayout && next.hudStyle == .flat && next.menuBarStyle == .badge)
     }
     test("C02 selection by UID, adding mutes Live group") { f in
         f.io.inputs = both
@@ -103,5 +103,10 @@ func compatibilityBehavior() {
         m.setDualMute(m.snapshot.microphones[1], true)
         f.flush()
         try check(m.snapshot.dualMuteUIDs == ["b"])
+    }
+    test("C05 retired Circle icon falls back to Corner Dot") { f in
+        f.defaults.set("circle", forKey: "menuBarStyle")
+        let m = try f.launch()
+        try check(m.menuBarStyle == .cornerDot)
     }
 }
