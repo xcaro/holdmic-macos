@@ -167,14 +167,42 @@ final class IndicatorTests: XCTestCase {
         XCTAssertNil(sounds.next(nil, enabled: true))
         XCTAssertNil(sounds.next(cue(.error(["USB"])), enabled: true))
         let open = try XCTUnwrap(sounds.next(cue(.live), enabled: true))
+        XCTAssertEqual(open.name, "Tink")
         XCTAssertNil(sounds.next(cue(.live), enabled: true))
         machine.handle(.block, now: 1)
         let muted = try XCTUnwrap(sounds.next(cue(.muted), enabled: true))
-        XCTAssertNotEqual(open.name, muted.name)
+        XCTAssertEqual(muted.name, "Basso")
         machine.handle(.unblock, now: 2)
         XCTAssertNil(sounds.next(cue(.muted), enabled: true))
         machine.handle(.down, now: 3)
         XCTAssertNil(sounds.next(cue(.live), enabled: false))
+    }
+
+    func testMuteAndUnmuteSoundsCanBeSelectedIndependently() {
+        var machine = TalkMachine(mode: .toggle)
+        let muted = MicrophoneFeedback(machine: machine, confirmedTarget: .muted, audio: .muted)
+        machine.handle(.open, now: 0)
+        let live = MicrophoneFeedback(machine: machine, confirmedTarget: .live, audio: .live)
+        var sounds = MicrophoneSounds()
+        XCTAssertNil(sounds.next(live, enabled: true))
+        for choice in MicrophoneSound.allCases {
+            let mute = sounds.next(muted, enabled: true, muteSound: choice, unmuteSound: .purr)
+            if choice == .none {
+                XCTAssertNil(mute)
+            } else {
+                XCTAssertEqual(mute?.name, choice.rawValue)
+            }
+            XCTAssertNil(sounds.next(muted, enabled: true, muteSound: .pop, unmuteSound: .morse))
+            XCTAssertEqual(sounds.next(live, enabled: true, muteSound: choice, unmuteSound: .purr)?.name, "Purr")
+            XCTAssertEqual(sounds.next(muted, enabled: true, muteSound: .bottle, unmuteSound: choice)?.name, "Bottle")
+            let unmute = sounds.next(live, enabled: true, muteSound: .bottle, unmuteSound: choice)
+            if choice == .none {
+                XCTAssertNil(unmute)
+            } else {
+                XCTAssertEqual(unmute?.name, choice.rawValue)
+            }
+            XCTAssertNil(sounds.next(live, enabled: true, muteSound: .pop, unmuteSound: .morse))
+        }
     }
 
     func testFeedbackFollowsConfirmedHardwareThroughReleaseDelay() {
