@@ -14,6 +14,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var sounds = MicrophoneSounds()
     private var playing: NSSound?
     private var tracking = false
+    private var presentedRecovery = false
     private lazy var settings = SettingsWindow(model: model)
 
     private lazy var header = NSHostingView(rootView: StatusMenuHeader(model: model))
@@ -67,6 +68,26 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             playing = nil
         }
         if tracking { updateMenu() }
+        if model.recovering, model.snapshot.target != .restore, !presentedRecovery {
+            presentedRecovery = true
+            DispatchQueue.main.async { [weak self] in self?.showRecovery() }
+        }
+    }
+
+    private func showRecovery() {
+        guard model.recovering else { return }
+        let snapshot = model.snapshot
+        let confirmed = !snapshot.selection.uids.isEmpty && snapshot.audio == .muted &&
+            snapshot.selection.uids.allSatisfy { snapshot.deviceStates[$0] == .muted }
+        let alert = NSAlert()
+        alert.messageText = "HoldMic quit unexpectedly."
+        alert.informativeText = confirmed
+            ? "Your selected microphones have been muted for your privacy."
+            : "Couldn’t confirm that all selected microphones are muted. Check each microphone in the menu."
+        alert.addButton(withTitle: "Continue Using HoldMic")
+        alert.addButton(withTitle: "Restore and Disable")
+        if alert.runModal() == .alertSecondButtonReturn { model.disableAndRestore() }
+        else { model.continueRecovery() }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -112,15 +133,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let machine = model.machine
         let snapshot = model.snapshot
         let blocked = machine.intent == .blocked
-        let active = model.enabled && !blocked
+        let active = model.enabled && !blocked && !model.recovering
         let hasSelection = !snapshot.selection.names.isEmpty
         permissionItem.isHidden = !active || model.listening
         enableItem.isHidden = model.enabled
         unblockItem.isHidden = !blocked
         muteItem.isHidden = !active || !hasSelection || machine.target != .live
-        liveItem.isHidden = !active || machine.target == .live || snapshot.controlledInputs.isEmpty
+        liveItem.isHidden = !active || (machine.target == .live && snapshot.mixedSummary == nil) || snapshot.connections.isEmpty
         blockItem.isHidden = !active || !hasSelection
-        disableItem.isHidden = !active
+        disableItem.isHidden = !model.enabled
         actionSeparator.isHidden = [permissionItem, enableItem, unblockItem, liveItem, muteItem, blockItem]
             .allSatisfy(\.isHidden)
 
@@ -144,7 +165,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         for (item, mic) in zip(deviceItems, rows) {
             let details = mic.badges + [mic.detail].compactMap { $0 }
             let description = ([mic.name] + details).joined(separator: " · ")
-            item.isEnabled = model.canToggle(mic)
+            let waiting = snapshot.waiting.contains(mic.id)
+            item.isEnabled = waiting ? model.canRestore && mic.available : model.canToggle(mic)
             item.state = mic.selected ? .on : .off
             guard item.toolTip != description else { continue }
             item.toolTip = description
@@ -157,7 +179,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 let isVirtual = snapshot.inventory.devices.contains { $0.uid == mic.id && $0.isVirtual }
                 item.image = menuIcon(mic.available ? (isVirtual ? "waveform" : "mic") : "exclamationmark.circle")
             }
-            let name = compactName(mic.name)
+            let name = (waiting ? "Restore " : "") + compactName(mic.name)
             #if compiler(>=5.10)
             if #available(macOS 14.4, *) {
                 item.title = name
@@ -186,7 +208,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func toggleMicrophone(_ row: NSMenuItem) {
         if let mic = model.snapshot.microphones.first(where: { $0.id == row.representedObject as? String }) {
-            model.setControlled(mic, !mic.selected)
+            if model.snapshot.waiting.contains(mic.id) { model.restoreWaiting(mic.id) }
+            else { model.setControlled(mic, !mic.selected) }
         }
     }
 
@@ -199,10 +222,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         model.refreshKeys(request: true)
     }
     @objc private func enable() { model.send(.enable) }
-    @objc private func disable() { model.send(.disable) }
+    @objc private func disable() { model.disableAndRestore() }
     @objc private func mute() { model.send(.mute) }
     @objc private func openMic() { model.send(.open) }
     @objc private func block() { model.send(.block) }
     @objc private func unblock() { model.send(.unblock) }
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() {
+        model.terminationReason = .userQuit
+        NSApp.terminate(nil)
+    }
 }

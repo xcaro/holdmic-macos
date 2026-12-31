@@ -31,6 +31,7 @@ func test(_ id: String, _ body: (Fixture) throws -> Void) {
         presentationBehavior()
         lifecycleBehavior()
         compatibilityBehavior()
+        safetyBehavior()
         print("\(passed) passed, \(failed) failed")
         if failed != 0 { exit(1) }
     }

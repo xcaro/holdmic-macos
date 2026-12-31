@@ -4,6 +4,8 @@ import Carbon.HIToolbox
 /// Observed on the main run loop alongside shortcut input.
 final class SystemEventMonitor {
     private var observers: [NSObjectProtocol] = []
+    private var lockObservers: [NSObjectProtocol] = []
+    private var locked = false
     private var inactive = false
     private var asleep = false
     private var screenOff = false
@@ -13,7 +15,15 @@ final class SystemEventMonitor {
 
     init(center: NotificationCenter = NSWorkspace.shared.notificationCenter) {
         self.center = center
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
+        let distributed = DistributedNotificationCenter.default()
+        for (name, value) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            lockObservers.append(distributed.addObserver(forName: .init(name), object: nil, queue: .main) {
+                [weak self] _ in
+                self?.locked = value
+                self?.interrupted()
+            })
+        }
+        for name in [NSWorkspace.willPowerOffNotification, NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -24,7 +34,8 @@ final class SystemEventMonitor {
                 case NSWorkspace.screensDidSleepNotification: screenOff = true
                 case NSWorkspace.screensDidWakeNotification: screenOff = false
                 case NSWorkspace.sessionDidResignActiveNotification: inactive = true
-                default: inactive = false
+                case NSWorkspace.sessionDidBecomeActiveNotification: inactive = false
+                default: break
                 }
                 interrupted()
             })
@@ -32,7 +43,7 @@ final class SystemEventMonitor {
     }
 
     public var sessionIssue: String? {
-        if inactive || asleep || screenOff { return "Session inactive or display asleep" }
+        if self.locked || inactive || asleep || screenOff { return "Session inactive or display asleep" }
         if IsSecureEventInputEnabled() { return "Secure Input is active. Leave the password field and retry." }
         // An explicit lock need not put the display to sleep. Also check for
         // loginwindow UI using only public on-screen metadata, never pixels.
@@ -50,6 +61,7 @@ final class SystemEventMonitor {
     }
 
     deinit {
+        for token in lockObservers { DistributedNotificationCenter.default().removeObserver(token) }
         for token in observers { center.removeObserver(token) }
     }
 }

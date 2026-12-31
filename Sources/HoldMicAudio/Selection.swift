@@ -24,6 +24,7 @@ public final class InputObserver {
     private var registrations: [Property: AudioObjectPropertyListenerBlock] = [:]
     private let queue: DispatchQueue
     private let onChange: () -> Void
+    public var onRestart: (() -> Void)?
 
     public init(queue: DispatchQueue, onChange: @escaping () -> Void) {
         self.queue = queue
@@ -50,7 +51,10 @@ public final class InputObserver {
             var a = p.address
             let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 // A HAL service restart invalidates previously added listeners.
-                if p == restart { self?.registrations.removeAll() }
+                if p == restart {
+                    self?.registrations.removeAll()
+                    self?.onRestart?()
+                }
                 self?.onChange()
             }
             if AudioObjectAddPropertyListenerBlock(p.object, &a, queue, block) == noErr {

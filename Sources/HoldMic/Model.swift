@@ -24,6 +24,7 @@ extension Snapshot {
             default: detail = device.supportsControl ? nil : "No mute or gain control"
             }
             var badges = [String]()
+            if waiting.contains(device.uid) { badges.append("Waiting for restore") }
             if device.isDefault { badges.append("Default") }
             if device.isVirtual { badges.append("Virtual") }
             return MicrophoneRow(id: device.uid, name: device.name, selected: selection.names[device.uid] != nil,
@@ -33,10 +34,15 @@ extension Snapshot {
             rows.append(MicrophoneRow(id: uid, name: selection.names[uid] ?? uid, selected: true,
                                       available: false, detail: "Disconnected", badges: []))
         }
+        for uid in waiting.subtracting(rows.map(\.id)).sorted() {
+            rows.append(MicrophoneRow(id: uid, name: uid, selected: false, available: false,
+                                      detail: "Disconnected", badges: ["Waiting for restore"]))
+        }
         return rows
     }
 
     var selectionSummary: String {
+        if let mixedSummary { return mixedSummary }
         let total = selection.names.count
         let connected = controlledInputs
         if total == 0 { return "No microphones selected" }
@@ -127,12 +133,12 @@ final class Model: ObservableObject {
     }
 
     func canToggle(_ row: MicrophoneRow) -> Bool {
-        session.canToggle(selected: row.selected, available: row.available)
+        !snapshot.waiting.contains(row.id) && session.canToggle(selected: row.selected, available: row.available)
     }
 
     func setControlled(_ row: MicrophoneRow, _ controlled: Bool) {
         guard canToggle(row), row.selected != controlled else { return }
-        session.setControlled(row.id, controlled)
+        session.setControlled(row.id, controlled, confirm: confirmDeselect)
     }
 
     func setDualMute(_ row: MicrophoneRow, _ enabled: Bool) { session.setDualMute(row.id, enabled) }
@@ -142,5 +148,19 @@ final class Model: ObservableObject {
     func setOnlyWhenAlone(_ enabled: Bool) { session.setOnlyWhenAlone(enabled) }
     func setShortcut(_ value: Shortcut) { session.setShortcut(value) }
     func pauseShortcut(_ paused: Bool) { session.pauseShortcut(paused) }
-    func stop() { session.stop() }
+    var confirmDeselect: () -> Bool = {
+        let alert = NSAlert()
+        alert.messageText = "Deselect and restore this microphone?"
+        alert.informativeText = "Restoring its original settings may unmute this microphone."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Deselect and Restore")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    var canRestore: Bool { machine.intent != .blocked && !recovering }
+    func restoreWaiting(_ uid: String) { session.restoreWaiting(uid) }
+    func disableAndRestore() { session.disableAndRestore() }
+    func continueRecovery() { session.continueRecovery() }
+    var terminationReason = TerminationReason.unexpected
+    func stop() { session.stop(reason: terminationReason) }
 }

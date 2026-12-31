@@ -2,14 +2,14 @@ import Foundation
 
 public enum Target { case muted, blocked, live, restore }
 public enum AudioState: Equatable {
-    case muted, live, disabled, idle, noDevice, error([String])
+    case muted, live, mixed, disabled, idle, noDevice, error([String])
 }
 
 // Serialized by the owner. Hardware notifications, periodic audits and user
 // actions all use this same reconciliation path.
 public final class Silencer {
     private let controller: MicrophoneController
-    private let log: RecoveryStore
+    private let log: RecoveryLog
     private typealias Attempt = MicrophoneController.Attempt
     private var active: [String: Attempt] = [:]
     public private(set) var deviceStates: [String: AudioState] = [:]
@@ -19,15 +19,34 @@ public final class Silencer {
     public var pendingUIDs: Set<String> { Set(log.entries.keys) }
     public private(set) var restoreIssues: [String] = []
 
-    public init(io: ControlIO, recoveryFile: URL) throws {
-        log = try RecoveryLog(url: recoveryFile)
+    public convenience init(io: ControlIO, recoveryFile: URL) throws {
+        try self.init(io: io, log: RecoveryLog(url: recoveryFile))
+    }
+
+    public init(io: ControlIO, log: RecoveryLog) {
+        self.log = log
         controller = MicrophoneController(io: io, log: log)
+    }
+
+    public func restore(_ device: InputDevice, now: TimeInterval) throws {
+        let prior = active.removeValue(forKey: device.uid)
+        try controller.restore(device, now: now, force: prior != nil)
     }
 
     public func reconcile(_ inventory: Inventory, selectedUIDs: Set<String>, target: Target,
                           dualMuteUIDs: Set<String> = [],
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> AudioState {
         let wanted: Set<String> = target == .restore ? [] : selectedUIDs
+        return reconcile(inventory, targets: Dictionary(uniqueKeysWithValues: wanted.map { ($0, target) }),
+                         restoring: pendingUIDs.subtracting(wanted), disabled: target == .restore,
+                         dualMuteUIDs: dualMuteUIDs, now: now)
+    }
+
+    /// The session explicitly assigns each device an operation. Missing devices
+    /// never acquire authority to open or restore by returning to inventory.
+    public func reconcile(_ inventory: Inventory, targets: [String: Target], restoring: Set<String>,
+                          disabled: Bool, dualMuteUIDs: Set<String>, now: TimeInterval,
+                          mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
         var next: [String: Attempt] = [:]
         var failures: [String] = []
         var pendingReads = 0
@@ -37,12 +56,14 @@ public final class Silencer {
         restoreIssues = []
 
         // One failing input must not prevent the others from being muted.
-        for device in inventory.devices where wanted.contains(device.uid) {
+        for device in inventory.devices {
             let uid = device.uid
+            guard let target = targets[uid], target != .restore else { continue }
             var attempt = Attempt(object: device.object, channels: device.channels, target: target)
             do {
                 deviceStates[uid] = try controller.apply(device, target: target, dualMuteUIDs: dualMuteUIDs,
-                                                         prior: active[uid], attempt: &attempt, now: now)
+                                                         prior: active[uid], attempt: &attempt, now: now,
+                                                         mayOpen: mayOpen)
             } catch {
                 if (error as? ControlFailure)?.awaitingReadback == true { pendingReads += 1 }
                 let reason = "\(device.name) — \(error.localizedDescription)"
@@ -52,26 +73,28 @@ public final class Silencer {
             next[uid] = attempt
         }
 
-        // Restore deselected inputs even when the last checkbox was cleared.
         // Disconnected devices keep their journal entries until they return.
-        for device in inventory.devices where !wanted.contains(device.uid) && log.entries[device.uid] != nil {
+        for device in inventory.devices where restoring.contains(device.uid) && targets[device.uid] == nil {
             do {
                 try controller.restore(device, now: now, force: active[device.uid] != nil)
             } catch { restoreIssues.append("\(device.name) — \(error.localizedDescription)") }
         }
         active = next
-        if target == .restore {
-            let errors = inventory.issues + restoreIssues
+        if disabled {
+            let errors = inventory.issues + restoreIssues + failures
             return errors.isEmpty ? .disabled : .error(errors)
         }
         // An incomplete scan cannot confirm that a missing mic is disconnected.
-        if next.count < wanted.count { failures += inventory.issues }
+        if next.count < targets.count { failures += inventory.issues }
         if !failures.isEmpty {
             awaitingReadback = pendingReads == failures.count && restoreIssues.isEmpty
-                && (target != .live || pendingReads == next.count)
+                && (!targets.values.contains(.live) || pendingReads == next.count)
             return .error(failures)
         }
-        if next.isEmpty { return wanted.isEmpty ? .idle : .noDevice }
-        return target == .live ? .live : .muted
+        if next.isEmpty { return targets.isEmpty ? .idle : .noDevice }
+        if deviceStates.values.contains(.live) {
+            return deviceStates.values.contains(.muted) ? .mixed : .live
+        }
+        return .muted
     }
 }

@@ -23,11 +23,16 @@ final class MicrophoneController {
     }
 
     func apply(_ device: InputDevice, target: Target, dualMuteUIDs: Set<String>,
-               prior: Attempt?, attempt: inout Attempt, now: TimeInterval) throws -> AudioState {
+               prior: Attempt?, attempt: inout Attempt, now: TimeInterval,
+               mayOpen: (InputDevice) -> Bool) throws -> AudioState {
         let uid = device.uid
         let changed = prior?.object != device.object || prior?.channels != device.channels
         if let prior, !changed && prior.target == target { attempt = prior }
+        try log.validate(device)
         let before = Reading(device, io: io)
+        if target == .live && (prior?.target != .live || changed) && !mayOpen(device) {
+            throw ControlFailure("Live request expired")
+        }
         if target == .muted || target == .blocked {
             let force = prior?.target == .live || (changed && log.entries[uid] != nil)
             let dual = target == .blocked || dualMuteUIDs.contains(uid)
@@ -59,7 +64,7 @@ final class MicrophoneController {
             saved.append(Original(control: key, value: original, used: false))
         }
         for i in saved.indices where plan.contains(saved[i].control) { saved[i].used = true }
-        try log.save(saved, uid: device.uid)
+        try log.save(saved, device: device)
     }
 
     private func open(_ device: InputDevice, _ before: Reading, now: TimeInterval) throws {
@@ -134,6 +139,7 @@ final class MicrophoneController {
         var failures = [String]()
         // Restore gain before clearing a mute. Never manufacture nonzero gain.
         let entries = log.entries[device.uid] ?? []
+        guard entries.allSatisfy({ before.values[$0.control] != nil }) else { throw JournalError.incompatible }
         for entry in entries.sorted(by: { $0.control.kind == .volume && $1.control.kind == .mute }) {
             if live && !entry.used { continue }
             let key = entry.control
@@ -154,6 +160,7 @@ final class MicrophoneController {
     }
 
     func restore(_ device: InputDevice, now: TimeInterval, force: Bool) throws {
+        try log.validate(device)
         let before = Reading(device, io: io)
         let uid = device.uid
         guard let saved = log.entries[uid] else { return }
@@ -164,7 +171,7 @@ final class MicrophoneController {
         }
         // Wait for a second audit after a write before dropping crash recovery.
         if let written = lastWrite[uid], now - written < 0.1 { return }
-        try log.save(nil, uid: uid)
+        try log.save(nil, device: device)
         lastWrite[uid] = nil
     }
 }

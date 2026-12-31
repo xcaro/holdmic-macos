@@ -8,39 +8,188 @@ struct Original: Codable, Equatable {
 
 typealias Originals = [String: [Original]]
 
-protocol RecoveryStore: AnyObject {
-    var entries: Originals { get }
-    func save(_ records: [Original]?, uid: String) throws
+public enum Lifecycle: String, Codable {
+    case inactive, active, recovering, restoring, preservingMute, completed
 }
 
-// A single writer owns this file. Save the full next version before the
-// first hardware write, and keep unplugged devices until verified restore.
-final class RecoveryLog: RecoveryStore {
-    private let url: URL
-    private(set) var entries: Originals
+public enum Disposition: String, Codable {
+    case controlled, pendingRestore, awaitingUserRestore
+}
 
-    init(url: URL) throws {
-        self.url = url
-        do {
-            entries = try JSONDecoder().decode(Originals.self, from: Data(contentsOf: url))
-        } catch CocoaError.fileReadNoSuchFile {
-            entries = [:]
-        }
-        for records in entries.values {
-            guard Set(records.map(\.control)).count == records.count,
+public struct JournalDevice: Codable, Equatable {
+    public var disposition: Disposition
+    var originals: [Original]
+    public private(set) var channels: UInt32?
+    public var verifiedMuted: Bool?
+}
+
+public struct Journal: Codable, Equatable {
+    public private(set) var version = 2
+    public var sessionID = UUID()
+    public fileprivate(set) var generation: UInt64 = 0
+    public var lifecycle = Lifecycle.inactive
+    public var terminationReason: TerminationReason?
+    public var privacyEnabled = false
+    public var enabled = false
+    public var blocked = false
+    public var selectedUIDs: Set<String> = []
+    public var dualMuteUIDs: Set<String> = []
+    public var devices: [String: JournalDevice] = [:]
+
+    public init() {}
+
+    public var waiting: Set<String> {
+        Set(devices.compactMap { $0.value.disposition == .awaitingUserRestore ? $0.key : nil })
+    }
+
+    fileprivate func validate() throws {
+        guard version == 2, generation < UInt64.max, !selectedUIDs.contains(""),
+              dualMuteUIDs.isSubset(of: selectedUIDs) else { throw JournalError.load }
+        for (uid, device) in devices {
+            let records = device.originals
+            guard !uid.isEmpty, !records.isEmpty, device.channels != 0,
+                  Set(records.map(\.control)).count == records.count,
                   records.allSatisfy({ (0...1).contains($0.value) &&
+                      $0.control.channel <= (device.channels ?? UInt32.max) &&
                       ($0.control.kind != .mute || $0.value == 0 || $0.value == 1) }) else {
-                throw CocoaError(.fileReadCorruptFile)
+                throw JournalError.load
             }
         }
     }
+}
 
-    func save(_ records: [Original]?, uid: String) throws {
-        guard entries[uid] != records else { return }
-        var next = entries
-        next[uid] = records
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(next).write(to: url, options: .atomic)
-        entries = next
+public enum JournalError: LocalizedError {
+    case load, save, incompatible
+
+    public var errorDescription: String? {
+        switch self {
+        case .load: return "HoldMic couldn’t safely load microphone recovery data."
+        case .save: return "HoldMic couldn’t save the original microphone settings."
+        case .incompatible: return "Microphone channels or controls changed. Original settings saved."
+        }
+    }
+}
+
+protocol RecoveryStore: AnyObject {
+    var entries: Originals { get }
+    func validate(_ device: InputDevice) throws
+    func save(_ records: [Original]?, device: InputDevice) throws
+}
+
+/// One writer, under session.lock. Commit the next generation before publishing
+/// it in memory. A failed write or flush leaves the previous file intact.
+public final class RecoveryLog: RecoveryStore {
+    private let url: URL
+    public private(set) var journal: Journal
+    var entries: Originals { journal.devices.mapValues(\.originals) }
+    var beforeRename: (() throws -> Void)?
+
+    public init(url: URL, migration: Journal = Journal(), allowMigration: Bool = true) throws {
+        self.url = url
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            journal = Journal()
+            return
+        } catch { throw JournalError.load }
+
+        let decoder = JSONDecoder()
+        if let v2 = try? decoder.decode(Journal.self, from: data) {
+            try v2.validate()
+            journal = v2
+        } else {
+            guard allowMigration, let old = try? decoder.decode(Originals.self, from: data) else {
+                throw JournalError.load
+            }
+            // v1 has no session evidence. Unselected and disabled UIDs must
+            // wait for a fresh restore decision, including after reconnect.
+            var next = migration
+            for (uid, entries) in old {
+                let owned = next.enabled && next.selectedUIDs.contains(uid)
+                next.devices[uid] = JournalDevice(disposition: owned ? .controlled : .awaitingUserRestore,
+                                                  originals: entries)
+            }
+            try next.validate()
+            journal = Journal()
+            try commit(next)
+        }
+    }
+
+    public func update(_ change: (inout Journal) -> Void) throws {
+        var next = journal
+        change(&next)
+        if next != journal { try commit(next) }
+    }
+
+    private func commit(_ proposed: Journal) throws {
+        var next = proposed
+        next.generation = journal.generation + 1
+        try next.validate()
+        do {
+            let data = try JSONEncoder().encode(next)
+            try AtomicFile.replace(url, with: data, beforeRename: beforeRename)
+        } catch { throw JournalError.save }
+        journal = next
+    }
+
+    func validate(_ device: InputDevice) throws {
+        guard let saved = journal.devices[device.uid] else { return }
+        guard saved.channels == nil || saved.channels == device.channels,
+              saved.originals.allSatisfy({ $0.control.channel <= device.channels }) else {
+            throw JournalError.incompatible
+        }
+    }
+
+    func save(_ records: [Original]?, device: InputDevice) throws {
+        try validate(device)
+        try update { next in
+            let uid = device.uid
+            guard let records else { next.devices[uid] = nil; return }
+            let old = next.devices[uid]
+            next.devices[uid] = JournalDevice(disposition: old?.disposition ?? .controlled, originals: records,
+                                              channels: device.channels, verifiedMuted: old?.verifiedMuted)
+        }
+    }
+
+    public func recordReadback(_ states: [String: AudioState]) throws {
+        try update { next in
+            for uid in next.devices.keys {
+                next.devices[uid]?.verifiedMuted = states[uid] == .muted
+            }
+        }
+    }
+}
+
+private enum AtomicFile {
+    static func replace(_ url: URL, with data: Data, beforeRename: (() throws -> Void)?) throws {
+        let folder = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let temporary = folder.appendingPathComponent(".recovery-\(UUID()).tmp")
+        let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw JournalError.save }
+        defer {
+            close(fd)
+            unlink(temporary.path)
+        }
+        try data.withUnsafeBytes { bytes in
+            var offset = 0
+            while offset < bytes.count {
+                let count = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+                if count < 0 && errno == EINTR { continue }
+                guard count > 0 else { throw JournalError.save }
+                offset += count
+            }
+        }
+        guard fsync(fd) == 0 else { throw JournalError.save }
+        if fcntl(fd, F_FULLFSYNC) < 0 && errno != ENOTSUP && errno != EINVAL { throw JournalError.save }
+        try beforeRename?()
+        guard rename(temporary.path, url.path) == 0 else { throw JournalError.save }
+        // Directory sync isn't supported on all macOS file systems.
+        let directory = open(folder.path, O_RDONLY | O_CLOEXEC)
+        if directory >= 0 {
+            _ = fsync(directory)
+            close(directory)
+        }
     }
 }
