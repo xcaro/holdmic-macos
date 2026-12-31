@@ -1,0 +1,212 @@
+import AppKit
+import HoldMicCore
+
+public extension Snapshot {
+    var controlledInputs: [InputDevice] {
+        inventory.devices.filter { selection.names[$0.uid] != nil }
+    }
+}
+
+/// Main-run-loop commands and snapshots. Only AudioSession touches the HAL.
+public final class SessionCoordinator: ObservableObject {
+    private let audio: AudioSession
+    private let keys: ShortcutSource
+    private let defaults: UserDefaults
+    private let clock: () -> TimeInterval
+    private var timer: Timer?
+    private var nextSessionCheck: TimeInterval = 0
+    private var nextPermissionCheck: TimeInterval = 0
+    private var now: TimeInterval { clock() }
+
+    @Published public private(set) var machine: TalkMachine
+    @Published public private(set) var snapshot = Snapshot()
+    @Published public private(set) var presentation = MicrophonePresentation()
+    @Published public private(set) var listening = false
+    @Published public private(set) var registered = false
+    @Published public private(set) var shortcutIssue: String?
+    @Published public private(set) var shortcut = Shortcut.rightOption
+    @Published public private(set) var onlyWhenAlone = true
+    @Published public var delay: TimeInterval = 0.15 {
+        didSet { defaults.set(delay, forKey: "releaseDelay") }
+    }
+    public var changed: () -> Void = {}
+    public let recovering: Bool
+
+    public var indicator: Indicator {
+        if machine.intent == .standby && !listening && !registered && !shortcut.canPoll && snapshot.audio == .muted { return .error }
+        return presentation.indicator
+    }
+    public var enabled: Bool { machine.intent != .disabled }
+    public var shortcutStatus: String {
+        if !enabled { return "Disabled" }
+        if machine.intent == .blocked { return "Blocked · Unblock to use the shortcut" }
+        if keys.paused { return "Recording a new shortcut" }
+        if let shortcutIssue { return shortcutIssue }
+        if machine.pressedAt != nil { return "\(shortcut.label) held" }
+        if registered { return "\(shortcut.label) registered with macOS" }
+        if !listening {
+            return shortcut.canPoll ? "Checking \(shortcut.label) · Limited access" : "Shortcut unavailable"
+        }
+        return "Waiting for \(shortcut.label)"
+    }
+
+    public init(folder: URL, defaults: UserDefaults = .standard, session: AudioSession? = nil,
+         keys: ShortcutSource = GlobalKeys(), clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         automatic: Bool = true) throws {
+        self.defaults = defaults
+        self.clock = clock
+        self.keys = keys
+        audio = try session ?? AudioSession(folder: folder, defaults: defaults)
+        recovering = audio.needsRecovery
+        let enabled = ProtectionPolicy.enabled(recovering: recovering, disabled: defaults.bool(forKey: "disabled"))
+        let mode = Mode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .pushToTalk
+        machine = TalkMachine(mode: mode, enabled: enabled,
+                              blocked: enabled && defaults.bool(forKey: "blocked"))
+        if let data = defaults.data(forKey: "shortcut"),
+           let stored = try? JSONDecoder().decode(Shortcut.self, from: data) {
+            shortcut = stored
+        }
+        keys.shortcut = shortcut
+        onlyWhenAlone = defaults.object(forKey: "onlyWhenAlone") as? Bool ?? true
+        keys.onlyWhenAlone = onlyWhenAlone
+        if defaults.object(forKey: "releaseDelay") != nil {
+            delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
+        }
+        if recovering { defaults.set(true, forKey: "disabled") }
+        keys.send = { [weak self] event in self?.send(event) }
+        audio.start(target: machine.target) { [weak self] result in
+            guard let self else { return }
+            self.snapshot = result
+            self.refreshPresentation()
+        }
+        refreshKeys()
+        guard automatic else { return }
+        let timer = Timer(timeInterval: 0.015, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func refreshPresentation() {
+        presentation.update(machine: machine, snapshot: snapshot, now: now)
+        changed()
+    }
+
+    public func send(_ event: TalkMachine.Event) {
+        switch event {
+        case .down, .soloDown, .open:
+            guard !snapshot.controlledInputs.isEmpty else { return }
+        default: break
+        }
+        var next = machine
+        next.handle(event, now: now, delay: delay)
+        if case .enable = event, defaults.bool(forKey: "blocked") { next.handle(.block, now: now) }
+        let newPress = machine.pressedAt == nil && next.pressedAt != nil
+        if newPress || (next.target == .live && machine.target != .live) {
+            if let issue = keys.sessionIssue {
+                interrupt(issue)
+                return
+            }
+            shortcutIssue = nil
+        }
+        guard next != machine else { return }
+        let old = machine
+        machine = next
+        keys.held = next.pressedAt != nil
+        if old.target != next.target { audio.set(next.target) }
+        if (old.intent == .disabled) != (next.intent == .disabled) ||
+           (old.intent == .blocked) != (next.intent == .blocked) {
+            defaults.set(!enabled, forKey: "disabled")
+            defaults.set(next.intent == .blocked, forKey: "blocked")
+            refreshKeys()
+        }
+        refreshPresentation()
+    }
+
+    private func interrupt(_ reason: String) {
+        shortcutIssue = reason
+        keys.resetHold()
+        send(.interrupted)
+        changed()
+    }
+
+    private func tick() {
+        if enabled && machine.intent != .blocked {
+            keys.auditHeldKey()
+        }
+        if machine.pressedAt != nil || machine.deadline != nil { send(.timer) }
+        if let deadline = presentation.deadline, now >= deadline { refreshPresentation() }
+        if now >= nextSessionCheck && (machine.target == .live || machine.pressedAt != nil) {
+            nextSessionCheck = now + 0.3
+            if let issue = keys.sessionIssue { interrupt(issue) }
+        }
+        if enabled && now >= nextPermissionCheck {
+            nextPermissionCheck = now + 2
+            if listening && (!keys.listening || !CGPreflightListenEventAccess()) {
+                send(.interrupted)
+                keys.stop()
+            }
+            refreshKeys()
+        }
+    }
+
+    public func refreshKeys(request: Bool = false) {
+        if enabled && machine.intent != .blocked { keys.start(request: request) }
+        else { keys.stop() }
+        if listening != keys.listening || registered != keys.registered {
+            listening = keys.listening
+            registered = keys.registered
+            changed()
+        }
+    }
+
+    public func canToggle(selected: Bool, available: Bool) -> Bool {
+        ProtectionPolicy.canToggle(selected: selected, available: available, intent: machine.intent)
+    }
+
+    public func setControlled(_ uid: String, _ controlled: Bool) {
+        // Adding a mic should never unmute it as a side effect of checking a box.
+        if controlled && machine.target == .live { send(.configure(machine.mode)) }
+        audio.setControlled(uid, controlled)
+    }
+
+    public func setDualMute(_ uid: String, _ enabled: Bool) {
+        audio.setDualMute(uid, enabled)
+    }
+
+    public func configure(_ mode: Mode) {
+        keys.resetHold()
+        shortcutIssue = nil
+        defaults.set(mode.rawValue, forKey: "mode")
+        send(.configure(mode))
+    }
+
+    public func setOnlyWhenAlone(_ enabled: Bool) {
+        send(.configure(machine.mode))
+        onlyWhenAlone = enabled
+        keys.onlyWhenAlone = enabled
+        defaults.set(enabled, forKey: "onlyWhenAlone")
+    }
+
+    public func setShortcut(_ value: Shortcut) {
+        shortcutIssue = nil
+        send(.configure(machine.mode))
+        keys.shortcut = value
+        shortcut = value
+        registered = keys.registered
+        defaults.set(try? JSONEncoder().encode(value), forKey: "shortcut")
+        changed()
+    }
+
+    public func pauseShortcut(_ paused: Bool) {
+        keys.paused = paused
+        registered = keys.registered
+        shortcutIssue = nil
+        if paused { send(.interrupted) }
+    }
+
+    public func stop() {
+        timer?.invalidate()
+        keys.stop()
+        audio.stopAndRestore()
+    }
+}
