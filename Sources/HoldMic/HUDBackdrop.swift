@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import HoldMicMac
 
-// Keep the sRGB values in sync with docs/HoldMic-HUD.html.
+// Flat and Frosted Glass share their sRGB colors with docs/HoldMic-HUD.html.
 extension Color {
     init(rgb: Int) {
         self.init(.sRGB, red: Double(rgb >> 16) / 255,
@@ -13,17 +13,15 @@ extension Color {
 struct HUDBackdrop: View {
     let style: HUDStyle
     let preview: Bool
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private let pill = Capsule(style: .circular)
-    private var compact: Bool { style == .compactGlass }
 
     var body: some View {
         if style == .flat || reduceTransparency {
-            pill.fill(Color(rgb: scheme == .light ? 0xF6F7FF : 0x1A1B22))
+            pill.fill(Color(rgb: style == .flat ? 0x1A1B22 : 0xF6F7FF))
                 .shadow(color: Color(rgb: 0x100F24).opacity(0.11), radius: 5, y: 4)
-        } else if style == .frostedGlass {
+        } else {
             ZStack {
                 if preview {
                     pill.fill(.ultraThinMaterial)
@@ -35,49 +33,8 @@ struct HUDBackdrop: View {
                     .shadow(color: Color(rgb: 0x11152C).opacity(0.18), radius: 9, y: 7)
                 pill.strokeBorder(.white.opacity(0.51))
             }
-        } else {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *) { glass }
-            #endif
         }
     }
-
-    #if compiler(>=6.2)
-    private var glassTint: Color {
-        if scheme == .light {
-            return Color(rgb: 0xF6F7FF).opacity(compact ? 0.76 : 0.66)
-        }
-        return compact ? Color(rgb: 0x0B1126).opacity(0.54) : Color(rgb: 0x0B1027).opacity(0.32)
-    }
-
-    // Use clear native glass for refraction and one translucent color wash.
-    @available(macOS 26.0, *)
-    private var glass: some View {
-        ZStack {
-            Color.clear.glassEffect(.clear, in: pill)
-            pill.fill(glassTint)
-                .shadow(color: Color(rgb: 0x10122F).opacity(0.25), radius: 8, y: 5)
-            pill.fill(LinearGradient(stops: [
-                .init(color: .white.opacity(0.20), location: 0),
-                .init(color: .white.opacity(0.024), location: 0.29),
-                .init(color: Color(rgb: 0x171027).opacity(0.11), location: 0.76),
-                .init(color: Color(rgb: 0xEFFAFF).opacity(0.21), location: 1)
-            ], startPoint: UnitPoint(x: 0.45, y: -0.18), endPoint: UnitPoint(x: 0.55, y: 1.18)))
-            pill.stroke(.white.opacity(0.38), lineWidth: 3)
-                .blur(radius: 2)
-                .clipShape(pill)
-            pill.strokeBorder(LinearGradient(stops: [
-                .init(color: .white.opacity(0.40), location: 0.01),
-                .init(color: .white, location: 0.12),
-                .init(color: .white.opacity(0.20), location: 0.29),
-                .init(color: .white.opacity(0.13), location: 0.49),
-                .init(color: .white.opacity(0.60), location: 0.71),
-                .init(color: .white.opacity(0.93), location: 0.86),
-                .init(color: .white.opacity(0.13), location: 0.97)
-            ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
-        }
-    }
-    #endif
 }
 
 // A standalone transparent panel needs a behind-window blur. Inset the mask

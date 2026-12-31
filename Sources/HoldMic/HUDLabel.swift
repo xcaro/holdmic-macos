@@ -6,87 +6,102 @@ struct HUDLabel: View {
     let state: Indicator
     let style: HUDStyle
     var preview = false
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var compact: Bool { style == .compactGlass }
-
-    private var hudScheme: ColorScheme {
-        switch style {
-        case .flat: return .dark
-        case .frostedGlass: return .light
-        case .liquidGlass, .compactGlass: return scheme
-        }
-    }
-
-    private var palette: (accent: Color, deep: Color, orb: Color) {
-        switch state {
-        case .live: return (Color(rgb: 0x66F6C9), Color(rgb: 0x006651), Color(rgb: 0x11BF97))
-        case .muted: return (Color(rgb: 0xFF7C87), Color(rgb: 0xB51C41), Color(rgb: 0xFA475C))
-        case .blocked: return (Color(rgb: 0xFFCE73), Color(rgb: 0x884703), Color(rgb: 0xEC9B22))
-        default: return (Color(rgb: 0xFFA76F), Color(rgb: 0xA43E0D), Color(rgb: 0xE66B25))
-        }
-    }
-
-    private var accent: Color { hudScheme == .light ? palette.deep : palette.accent }
-    private var textShadow: Color {
-        style == .liquidGlass && hudScheme == .dark ? Color(rgb: 0x080918).opacity(0.31) : .clear
-    }
-
     var body: some View {
-        HStack(spacing: compact ? 10 : 5) {
-            Group {
-                if state == .muted || state == .live {
-                    HUDMicrophone(muted: state == .muted)
-                        .frame(width: compact ? 23 : 21, height: compact ? 23 : 21)
-                } else {
-                    Image(systemName: state == .error ? "exclamationmark.triangle" : state.symbol)
-                        .font(.system(size: compact ? 19 : 17, weight: .semibold))
-                }
+        Group {
+            switch style {
+            case .liquidGlass, .compactGlass: glassLabel
+            case .flat, .frostedGlass: classicLabel
             }
-            .foregroundStyle(style == .liquidGlass ? .white : accent)
-            .frame(width: compact ? 23 : 34, height: compact ? 23 : 34)
-            .background {
-                switch style {
-                case .flat: Circle().fill(accent.opacity(0.16))
-                case .frostedGlass: Circle().fill(.white.opacity(0.66))
-                case .liquidGlass:
-                    Circle().fill(palette.orb)
-                        .overlay {
-                            Circle().fill(RadialGradient(colors: [.white.opacity(0.33), .clear],
-                                                         center: UnitPoint(x: 0.3, y: 0),
-                                                         startRadius: 0, endRadius: 26))
-                            Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.82), .clear,
-                                                                           .black.opacity(0.09)],
-                                                                startPoint: .top, endPoint: .bottom))
-                        }
-                        .shadow(color: Color(rgb: 0x161529).opacity(0.20), radius: 3.5, y: 2)
-                case .compactGlass: EmptyView()
-                }
-            }
-
-            if !compact {
-                Text(state == .noDevice ? "No Mic" : state.rawValue)
-                    .font(.system(size: 15, weight: .medium))
-                    .tracking(-0.12)
-                    .foregroundStyle(hudScheme == .light ? Color(rgb: 0x151A2C) : .white)
-                    .shadow(color: textShadow, radius: 2, y: 1)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .frame(maxWidth: .infinity)
-            }
-            HUDWaveform(live: state == .live, animated: !reduceMotion && !preview)
-                .foregroundStyle(accent)
-        }
-        .padding(.leading, compact ? 0 : 7)
-        .padding(.trailing, compact ? 0 : 15)
-        .frame(width: style.size.width, height: style.size.height)
-        .background {
-            HUDBackdrop(style: style, preview: preview)
-                .environment(\.colorScheme, hudScheme)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("HoldMic " + state.rawValue)
+    }
+
+    @ViewBuilder
+    private var glassLabel: some View {
+        let compact = style == .compactGlass
+        let content = HStack(spacing: 10) {
+            Image(systemName: state.symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(symbolColor)
+                .frame(width: 23)
+            if !compact { title }
+            waveform.foregroundStyle(Color(nsColor: .labelColor))
+        }
+        .padding(.horizontal, compact ? 0 : 15)
+        .frame(width: style.size.width, height: style.size.height)
+
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            content.glassEffect(.clear, in: .capsule)
+        } else {
+            content.background(.regularMaterial, in: .capsule)
+        }
+        #else
+        content.background(.regularMaterial, in: .capsule)
+        #endif
+    }
+
+    private var classicLabel: some View {
+        HStack(spacing: 5) {
+            Group {
+                if state == .muted || state == .live {
+                    HUDMicrophone(muted: state == .muted)
+                        .frame(width: 21, height: 21)
+                } else {
+                    Image(systemName: state == .error ? "exclamationmark.triangle" : state.symbol)
+                        .font(.system(size: 17, weight: .semibold))
+                }
+            }
+            .foregroundStyle(accent)
+            .frame(width: 34, height: 34)
+            .background(style == .flat ? accent.opacity(0.16) : .white.opacity(0.66), in: Circle())
+
+            title
+                .tracking(-0.12)
+                .foregroundStyle(style == .flat ? .white : Color(rgb: 0x151A2C))
+            waveform.foregroundStyle(accent)
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 15)
+        .frame(width: style.size.width, height: style.size.height)
+        .background {
+            HUDBackdrop(style: style, preview: preview)
+                .environment(\.colorScheme, style == .flat ? .dark : .light)
+        }
+    }
+
+    private var title: some View {
+        Text(state == .noDevice ? "No Mic" : state.rawValue)
+            .font(.system(size: 15, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .frame(maxWidth: .infinity)
+    }
+
+    private var waveform: some View {
+        HUDWaveform(live: state == .live, animated: !reduceMotion && !preview)
+    }
+
+    private var symbolColor: Color {
+        switch state {
+        case .live: return .green
+        case .muted: return .red
+        case .blocked: return .yellow
+        default: return .orange
+        }
+    }
+
+    private var accent: Color {
+        let flat = style == .flat
+        switch state {
+        case .live: return Color(rgb: flat ? 0x66F6C9 : 0x006651)
+        case .muted: return Color(rgb: flat ? 0xFF7C87 : 0xB51C41)
+        case .blocked: return Color(rgb: flat ? 0xFFCE73 : 0x884703)
+        default: return Color(rgb: flat ? 0xFFA76F : 0xA43E0D)
+        }
     }
 }
 
