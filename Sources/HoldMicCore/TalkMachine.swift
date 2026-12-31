@@ -1,20 +1,31 @@
 import Foundation
 
 public enum Mode: String, CaseIterable, Codable {
+    case hybrid = "Hybrid"
     case pushToTalk = "Push to Talk"
     case pushToMute = "Push to Mute"
     case toggle = "Toggle"
+
+    public var talksWhileHeld: Bool { self == .pushToTalk || self == .hybrid }
 }
 
 public struct TalkMachine: Equatable {
     public enum Intent { case standby, live, muted, blocked, disabled }
 
+    private struct Press: Equatable {
+        let startedAt: TimeInterval
+        let startedLive: Bool
+        var deferred = false
+    }
+
     public private(set) var mode: Mode
     public private(set) var intent: Intent
-    public private(set) var pressedAt: TimeInterval?
+    private var press: Press?
+    public var pressedAt: TimeInterval? { press?.startedAt }
     public private(set) var deadline: TimeInterval?
-    private var deferredPress = false
     public static let soloPressDelay: TimeInterval = 0.1
+    public static let hybridHoldThreshold: TimeInterval = 0.25
+
     public var target: Target {
         switch intent {
         case .live: return .live
@@ -47,39 +58,42 @@ public struct TalkMachine: Equatable {
             guard intent != .blocked && intent != .disabled else { return }
             switch event {
             case .down, .soloDown:
-                guard pressedAt == nil else { return }
-                pressedAt = now
+                guard press == nil else { return }
+                press = Press(startedAt: now, startedLive: intent == .live)
                 deadline = nil
-                // Defer opening for a lone modifier. Muting is always immediate.
+                // Give a lone modifier time to become part of another shortcut.
                 if case .soloDown = event, mode != .pushToMute, intent != .live {
-                    deferredPress = true
+                    press?.deferred = true
                     return
                 }
                 switch mode {
-                case .pushToTalk: intent = .live
+                case .hybrid, .pushToTalk: intent = .live
                 case .pushToMute: intent = .muted
                 case .toggle: intent = intent == .live ? .muted : .live
                 }
             case .up:
-                guard pressedAt != nil else { return }
-                pressedAt = nil
-                if deferredPress {
-                    deferredPress = false
-                    if mode == .toggle { intent = .live }
-                    return
-                }
+                guard let press else { return }
+                self.press = nil
                 switch mode {
-                case .pushToTalk:
+                case .hybrid where now - press.startedAt < Self.hybridHoldThreshold:
+                    // Taps toggle immediately, even with a release delay configured.
+                    intent = press.startedLive ? .muted : .live
+                case .hybrid, .pushToTalk:
+                    guard !press.deferred else { return }
                     if delay > 0 { deadline = now + min(delay, 2) }
-                    else { intent = .standby }
+                    else { reset() }
                 case .pushToMute: intent = .live
-                case .toggle: break
+                case .toggle:
+                    if press.deferred { intent = .live }
                 }
             case .timer:
                 if let deadline, now >= deadline { reset() }
-                if let pressedAt, now - pressedAt >= 120 { reset(to: .muted) }
-                if deferredPress, mode == .pushToTalk, let pressedAt, now - pressedAt >= Self.soloPressDelay {
-                    deferredPress = false
+                guard let press else { return }
+                let duration = now - press.startedAt
+                if duration >= 120 {
+                    reset(to: .muted)
+                } else if press.deferred, mode.talksWhileHeld, duration >= Self.soloPressDelay {
+                    self.press?.deferred = false
                     intent = .live
                 }
             case .interrupted, .mute: reset(to: .muted)
@@ -92,8 +106,7 @@ public struct TalkMachine: Equatable {
     }
 
     private mutating func reset(to next: Intent? = nil) {
-        deferredPress = false
-        pressedAt = nil
+        press = nil
         deadline = nil
         intent = next ?? (mode == .pushToTalk ? .standby : .muted)
     }
