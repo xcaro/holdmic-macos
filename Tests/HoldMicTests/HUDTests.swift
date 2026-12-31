@@ -20,21 +20,34 @@ final class HUDTests: XCTestCase {
         try XCTSkipUnless(HUDStyle.liquidGlass.isAvailable, "Native glass requires macOS 26 and Xcode 26.")
         for style in [HUDStyle.liquidGlass, .compactGlass] {
             for scheme in [ColorScheme.light, .dark] {
-                let hud = HUDLabel(state: .live, style: style, preview: true)
-                    .environment(\.colorScheme, scheme)
-                    .environment(\.layoutDirection, .leftToRight)
-                    .background(Color.gray)
-                let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: hud).cgImage))
-                let y = bitmap.pixelsHigh / 2
+                func render(_ label: some View) throws -> NSBitmapImageRep {
+                    let hud = label
+                        .environment(\.colorScheme, scheme)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .background(Color.gray)
+                    // Without AppKit hosting, ImageRenderer can skip the entire glass subtree.
+                    let host = NSHostingView(rootView: hud)
+                    XCTAssertEqual(host.fittingSize, style.size)
+                    return NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: host.rootView).cgImage))
+                }
                 // Sample the middle waveform bar and the gap just to its left in both layouts.
-                func brightness(fromRight offset: Int) throws -> CGFloat {
-                    let color = bitmap.colorAt(x: bitmap.pixelsWide - offset, y: y)
+                func brightness(_ bitmap: NSBitmapImageRep, fromRight offset: Int) throws -> CGFloat {
+                    let color = bitmap.colorAt(x: bitmap.pixelsWide - offset, y: bitmap.pixelsHigh / 2)
                     return try XCTUnwrap(color?.usingColorSpace(.genericGray)).whiteComponent
                 }
-                let bar = try brightness(fromRight: 23)
-                let background = try brightness(fromRight: 34)
+                let bitmap = try render(HUDLabel(state: .live, style: style, preview: true))
+                let bar = try brightness(bitmap, fromRight: 23)
+                let background = try brightness(bitmap, fromRight: 34)
                 XCTAssertGreaterThan(scheme == .light ? background - bar : bar - background, 0.2,
                                      "\(style.title) in \(scheme) mode")
+                #if compiler(>=6.2)
+                if #available(macOS 26.0, *) {
+                    // Compare with the current system appearance instead of assuming a fixed tint.
+                    let reference = try render(Color.clear.frame(width: style.size.width, height: style.size.height)
+                        .glassEffect(.clear, in: .capsule))
+                    XCTAssertEqual(background, try brightness(reference, fromRight: 34), accuracy: 0.02)
+                }
+                #endif
             }
         }
     }

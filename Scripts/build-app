@@ -1,7 +1,11 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-./Scripts/swiftpm build -c release --product HoldMic
+# Swift Build can drop SDKROOT when linking. Pass the SDK to Clang so
+# AppKit sees the actual linked SDK, not the macOS 14 deployment target.
+sdk="$(xcrun --sdk macosx --show-sdk-path)"
+./Scripts/swiftpm build -c release --product HoldMic \
+    -Xswiftc -Xclang-linker -Xswiftc "-isysroot$sdk"
 # Let the linker discard unused public Core operations, including Live and
 # restore, from the packaged helper. Keep these flags out of the app build.
 helperBuild="$PWD/.build/watchdog"

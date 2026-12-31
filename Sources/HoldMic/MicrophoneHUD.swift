@@ -62,7 +62,7 @@ final class MicrophoneHUD: NSObject {
             panels = screens.map { _ in
                 let panel = NSPanel(contentRect: NSRect(origin: .zero, size: style.size),
                                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-                panel.level = .statusBar
+                panel.level = .floating
                 panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
                 panel.ignoresMouseEvents = true
                 panel.hidesOnDeactivate = false
@@ -84,8 +84,7 @@ final class MicrophoneHUD: NSObject {
             }
             let origin = layout.origin(for: style.size, screen: screen.frame,
                                        visible: screen.visibleFrame, safeTop: screen.safeAreaInsets.top)
-            // Keep AppKit's dark window outline off glass. Reserve transparent
-            // space around the capsule for its own soft shadow.
+            // Leave transparent space for the system glass edges.
             let frame = CGRect(origin: origin, size: style.size).insetBy(dx: -16, dy: -16)
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             if !panel.isVisible {
