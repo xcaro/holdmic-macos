@@ -1,3 +1,4 @@
+import Foundation
 import ServiceManagement
 
 protocol LoginItemService {
@@ -10,24 +11,30 @@ extension SMAppService: LoginItemService {}
 
 /// The macOS registration is authoritative, including changes in System Settings.
 public struct LoginItem {
-    private let service: LoginItemService
+    private let service: LoginItemService?
     public private(set) var status: SMAppService.Status
     public private(set) var errorMessage: String?
 
     public init() {
-        self.init(service: SMAppService.mainApp)
+        // A packaged app can report .notFound before its first registration.
+        let bundle = Bundle.main
+        let isApp = bundle.bundleURL.pathExtension == "app" && bundle.bundleIdentifier != nil
+        self.init(service: isApp ? SMAppService.mainApp : nil)
     }
 
-    init(service: LoginItemService) {
+    init(service: LoginItemService?) {
         self.service = service
-        status = service.status
+        status = service?.status ?? .notFound
     }
+
+    public var canConfigure: Bool { service != nil }
 
     public var registered: Bool {
         status == .enabled || status == .requiresApproval
     }
 
     public mutating func refresh() {
+        guard let service else { return }
         let current = service.status
         if current != status { errorMessage = nil }
         status = current
@@ -35,7 +42,7 @@ public struct LoginItem {
 
     public mutating func setRegistered(_ enabled: Bool) {
         refresh()
-        guard registered != enabled, status != .notFound else { return }
+        guard let service, registered != enabled else { return }
         errorMessage = nil
         do {
             if enabled { try service.register() }
