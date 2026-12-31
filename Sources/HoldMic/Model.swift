@@ -125,6 +125,27 @@ final class Model: ObservableObject {
             changed()
         }
     }
+    @Published var muteSound: MicrophoneSound {
+        didSet {
+            defaults.set(muteSound.rawValue, forKey: "muteSound")
+            if playing?.name == oldValue.rawValue { playSound(nil) }
+        }
+    }
+    @Published var unmuteSound: MicrophoneSound {
+        didSet {
+            defaults.set(unmuteSound.rawValue, forKey: "unmuteSound")
+            if playing?.name == oldValue.rawValue { playSound(nil) }
+        }
+    }
+    private var playing: NSSound?
+
+    // Previews and confirmed transitions share one player and volume.
+    func playSound(_ sound: NSSound?) {
+        playing?.stop()
+        playing = sound
+        sound?.volume = 0.35
+        sound?.play()
+    }
 
     init(folder: URL, defaults: UserDefaults = .standard, session: AudioSession? = nil,
          keys: ShortcutSource = GlobalKeys(), clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
@@ -140,6 +161,8 @@ final class Model: ObservableObject {
         showHUD = defaults.object(forKey: "showHUD") as? Bool ?? true
         alwaysShowHUDWhileLive = defaults.bool(forKey: "alwaysShowHUDWhileLive")
         playSounds = defaults.bool(forKey: "playSounds")
+        muteSound = defaults.string(forKey: "muteSound").flatMap(MicrophoneSound.init(rawValue:)) ?? .defaultMute
+        unmuteSound = defaults.string(forKey: "unmuteSound").flatMap(MicrophoneSound.init(rawValue:)) ?? .defaultUnmute
         subscription = self.session.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
 

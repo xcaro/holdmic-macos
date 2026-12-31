@@ -79,7 +79,9 @@ Open the packaged `HoldMic.app` from a stable path and turn on **Settings… →
 
 ## On-screen status and sounds
 
-In **Settings… → HUD & Sound**, **Play a sound on mute and unmute** is off by default and works independently of the on-screen display. When enabled, HoldMic plays distinct system sounds after it confirms a switch between live and muted. If you use speakers, the mic may pick up the sound when it opens.
+In **Settings… → HUD & Sound**, turn on **Play sounds** to hear a cue after HoldMic confirms each change. Sounds are off by default and work independently of the HUD. If you use speakers, the mic may pick up the sound when it opens.
+
+Choose **Mute sound** and **Unmute sound** separately. They default to **Basso** and **Tink**, respectively. Click the play button next to either choice to preview it without changing the mic state. Select **None** to silence just that cue. HoldMic remembers both choices across launches.
 
 **Show on-screen status** is on by default in **Settings… → HUD & Sound**. The heads-up display (HUD) shows **Live** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly. **Blocked** appears only after HoldMic confirms mute. If you see **Error** or **No Mic**, open the menu to check each mic. The HUD ignores clicks and never takes focus.
 

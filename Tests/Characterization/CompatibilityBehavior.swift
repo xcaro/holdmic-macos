@@ -7,6 +7,7 @@ func compatibilityBehavior() {
         let m = try f.launch()
         try check(m.shortcut == .rightOption && m.onlyWhenAlone && m.machine.mode == .pushToTalk)
         try check(m.showHUD && !m.playSounds && !m.alwaysShowHUDWhileLive && m.delay == 0.15)
+        try check(m.muteSound == .basso && m.unmuteSound == .tink)
         try check(m.hudLayout == HUDLayout() && m.hudStyle == .defaultStyle && m.menuBarStyle == .cornerDot)
         m.setOnlyWhenAlone(false)
         m.setShortcut(.function)
@@ -14,6 +15,8 @@ func compatibilityBehavior() {
         m.hudStyle = .flat
         m.hudLayout = HUDLayout(vertical: .bottom, horizontal: .right)
         m.showHUD = false
+        m.muteSound = .morse
+        m.unmuteSound = .none
         m.playSounds = true
         m.alwaysShowHUDWhileLive = true
         m.menuBarStyle = .circle
@@ -28,6 +31,7 @@ func compatibilityBehavior() {
         let next = try f.launch(selected: nil)
         try check(next.shortcut == .function && !next.onlyWhenAlone && next.machine.mode == .hybrid)
         try check(!next.showHUD && next.playSounds && next.alwaysShowHUDWhileLive && next.delay == 0.35)
+        try check(next.muteSound == .morse && next.unmuteSound == .none)
         try check(next.hudLayout == m.hudLayout && next.hudStyle == .flat && next.menuBarStyle == .circle)
     }
     test("C02 selection by UID, adding mutes Live group") { f in

@@ -12,7 +12,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let model: Model
     private let hud = MicrophoneHUD()
     private var sounds = MicrophoneSounds()
-    private var playing: NSSound?
     private var tracking = false
     private var presentedRecovery = false
     private lazy var settings = SettingsWindow(model: model)
@@ -61,14 +60,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             enabled: model.showHUD, alwaysShowWhileLive: model.alwaysShowHUDWhileLive)
         hud.update(hudFeedback, style: model.hudStyle, layout: model.hudLayout)
         let feedback = presentation.feedback
-        if let sound = sounds.next(feedback, enabled: model.playSounds) {
-            playing?.stop()
-            playing = sound
-            sound.volume = 0.35
-            sound.play()
+        if let sound = sounds.next(feedback, enabled: model.playSounds,
+                                   muteSound: model.muteSound, unmuteSound: model.unmuteSound) {
+            model.playSound(sound)
         } else if !model.playSounds || feedback == nil {
-            playing?.stop()
-            playing = nil
+            model.playSound(nil)
         }
         if tracking { updateMenu() }
         if model.recovering, model.snapshot.target != .restore, !presentedRecovery {
