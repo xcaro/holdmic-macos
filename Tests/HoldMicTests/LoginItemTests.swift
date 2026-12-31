@@ -36,6 +36,27 @@ final class LoginItemTests: XCTestCase {
         XCTAssertEqual(service.requests, [true, false])
     }
 
+    func testMissingRecordAllowsFirstRegistrationFromAppBundle() {
+        let service = Service()
+        service.status = .notFound
+        var login = LoginItem(service: service)
+        XCTAssertTrue(login.canConfigure)
+        XCTAssertFalse(login.registered)
+        login.refresh()
+        XCTAssertTrue(service.requests.isEmpty)
+        login.setRegistered(true)
+        XCTAssertEqual(service.requests, [true])
+        XCTAssertEqual(login.status, .requiresApproval)
+    }
+
+    func testUnbundledExecutableCannotRegister() {
+        var login = LoginItem(service: nil)
+        XCTAssertFalse(login.canConfigure)
+        login.setRegistered(true)
+        XCTAssertFalse(login.registered)
+        XCTAssertNil(login.errorMessage)
+    }
+
     func testRegistrationErrorsDoNotPersistAnEnabledPreference() {
         let service = Service()
         service.fail = true
@@ -44,8 +65,11 @@ final class LoginItemTests: XCTestCase {
         XCTAssertFalse(login.registered)
         XCTAssertNotNil(login.errorMessage)
         service.status = .notFound
-        login.setRegistered(true)
-        XCTAssertEqual(service.requests, [true])
+        login.refresh()
         XCTAssertNil(login.errorMessage)
+        service.fail = false
+        login.setRegistered(true)
+        XCTAssertEqual(service.requests, [true, true])
+        XCTAssertTrue(login.registered)
     }
 }

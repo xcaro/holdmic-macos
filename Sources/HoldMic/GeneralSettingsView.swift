@@ -28,7 +28,7 @@ private struct LoginItemSetting: View {
             SettingsSwitch("Launch at Login", isOn: Binding(
                 get: { login.registered },
                 set: { login.setRegistered($0) }))
-                .disabled(login.status == .notFound)
+                .disabled(!login.canConfigure)
 
             if login.status == .requiresApproval {
                 Divider()
@@ -39,10 +39,10 @@ private struct LoginItemSetting: View {
                     Spacer(minLength: 0)
                     Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
                 }
-            } else if login.status == .notFound {
+            } else if !login.canConfigure {
                 Divider()
                 SettingsRow {
-                    Text("Open the signed HoldMic.app bundle to configure login.")
+                    Text("Open HoldMic.app to configure Launch at Login.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
