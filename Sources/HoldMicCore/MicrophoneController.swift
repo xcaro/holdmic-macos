@@ -81,6 +81,11 @@ final class MicrophoneController {
         try applyOriginals(device, before, live: true, now: now, force: true)
     }
 
+    func emergencyMute(_ device: InputDevice, dual: Bool, now: TimeInterval, attempt: inout Attempt) throws {
+        try log.validate(device)
+        try mute(device, Reading(device, io: io), now: now, force: false, dual: dual, attempt: &attempt)
+    }
+
     private func mute(_ device: InputDevice, _ before: Reading, now: TimeInterval,
                       force: Bool, dual: Bool, attempt: inout Attempt) throws {
         let uid = device.uid

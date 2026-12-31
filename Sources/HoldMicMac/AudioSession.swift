@@ -34,7 +34,10 @@ public final class AudioSession {
     private let automatic: Bool
     private let silencer: Silencer
     private let log: RecoveryLog
-    private let sessionID = UUID()
+    private var sessionID = UUID()
+    private var privacy: Bool
+    private var watchdog: WatchdogController?
+    public let privacyRecovered: Bool
     private var grants = LiveAuthorization()
     private var requestID: UInt64 = 0
     private var recovering = false
@@ -43,6 +46,8 @@ public final class AudioSession {
     private var prepared: String?
     private let commandLock = NSLock()
     private var commandGeneration: UInt64 = 0
+    private var appliedGeneration: UInt64 = 0
+    private var interruption: UInt64 = 0
     private var selection: Selection
     private var dualMuteUIDs: Set<String>
     private var target = Target.restore
@@ -77,18 +82,23 @@ public final class AudioSession {
         settings.dualMuteUIDs = dualMuteUIDs
         settings.enabled = !defaults.bool(forKey: "disabled")
         settings.blocked = defaults.bool(forKey: "blocked")
+        privacy = defaults.bool(forKey: "privacyEnabled")
+        settings.privacyEnabled = privacy
         log = try RecoveryLog(url: folder.appendingPathComponent("recovery.json"), migration: settings)
         blocked = settings.blocked || log.journal.blocked
         if blocked { defaults.set(true, forKey: "blocked") }
-        needsRecovery = settings.enabled && ProtectionPolicy.interrupted(log.journal)
+        let interrupted = settings.enabled && ProtectionPolicy.interrupted(log.journal)
+        needsRecovery = interrupted && !privacy
+        privacyRecovered = interrupted && privacy
         recovering = needsRecovery
         silencer = Silencer(io: hardware, log: log)
         self.observe = observe
     }
 
-    public func start(target: Target, publish: @escaping (Snapshot) -> Void) {
+    public func start(target: Target, watchdog: WatchdogController? = nil, publish: @escaping (Snapshot) -> Void) {
         queue.async { [self] in
             guard !stopped else { return }
+            self.watchdog = watchdog
             self.target = target == .live ? .muted : target
             if let observer = observer as? InputObserver {
                 observer.onRestart = { [weak self] in self?.grants = LiveAuthorization() }
@@ -106,21 +116,44 @@ public final class AudioSession {
 
     // Cancel a reconnect eligibility check even if a command arrives during
     // a HAL round trip on the audio queue.
-    private func invalidateAdmission() {
-        commandLock.withLock { commandGeneration &+= 1 }
+    private func invalidateAdmission() -> UInt64 {
+        commandLock.withLock {
+            commandGeneration &+= 1
+            return commandGeneration
+        }
+    }
+
+    func interruptPendingOpens() {
+        commandLock.withLock { interruption &+= 1 }
     }
 
     public func set(_ newTarget: Target, connections: [String: UUID] = [:], requestID: UInt64 = 0) {
-        invalidateAdmission()
+        if newTarget == .blocked { interruptPendingOpens() }
+        let epoch = commandLock.withLock { interruption }
+        let generation = invalidateAdmission()
         queue.async { [self] in
+            appliedGeneration = generation
             guard !stopped, newTarget != .restore else { return }
             self.requestID = requestID
             if newTarget == .live && (blocked || recovering || prepared != nil) { return }
+            if target == .restore { sessionID = UUID() }
             if newTarget == .blocked { blocked = true }
             if newTarget == .muted && target == .blocked { blocked = false }
             target = newTarget
             grants.clear()
-            audit(open: newTarget == .live ? connections : nil)
+            audit(open: newTarget == .live ? connections : nil, epoch: epoch)
+        }
+    }
+
+    func setPrivacy(_ enabled: Bool) {
+        let generation = invalidateAdmission()
+        queue.async { [self] in
+            appliedGeneration = generation
+            guard !stopped, enabled != privacy else { return }
+            privacy = enabled
+            if enabled { sessionID = UUID() }
+            grants.cancelReconnect()
+            audit()
         }
     }
 
@@ -133,8 +166,9 @@ public final class AudioSession {
     }
 
     public func setControlled(_ uid: String, _ controlled: Bool) {
-        invalidateAdmission()
+        let generation = invalidateAdmission()
         queue.async { [self] in
+            appliedGeneration = generation
             guard !stopped, !recovering, let inventory = last?.inventory else { return }
             guard controlled || (target != .blocked && !inventory.devices.contains { $0.uid == uid }) else { return }
             selection.set(uid, controlled: controlled, in: inventory)
@@ -177,13 +211,15 @@ public final class AudioSession {
         let enabled = target != .restore
         if (!enabled || selection.uids.isEmpty) && log.journal.generation == 0 && log.journal.devices.isEmpty { return }
         try log.update { journal in
+            let sameSession = journal.sessionID == sessionID
             journal.sessionID = sessionID
             journal.selectedUIDs = selection.uids
             journal.dualMuteUIDs = dualMuteUIDs
             journal.enabled = enabled
+            journal.privacyEnabled = privacy
             journal.blocked = blocked
             journal.lifecycle = lifecycle == .active && selection.uids.isEmpty ? .inactive : lifecycle
-            journal.terminationReason = reason
+            if enabled || reason != nil || !sameSession { journal.terminationReason = reason }
             for uid in journal.devices.keys {
                 if restore.contains(uid) {
                     journal.devices[uid]?.disposition = .pendingRestore
@@ -198,9 +234,9 @@ public final class AudioSession {
         target == .restore ? .inactive : (recovering ? .recovering : .active)
     }
 
-    private func audit(open: [String: UUID]? = nil, ending: TerminationReason? = nil) {
+    private func audit(open: [String: UUID]? = nil, epoch: UInt64? = nil, ending: TerminationReason? = nil) {
         guard !stopped else { return }
-        let generation = commandLock.withLock { commandGeneration }
+        let generation = appliedGeneration
         var result = Snapshot()
         let inputs = hardware.inventory()
         let selected = target == .restore ? [] : selection.uids
@@ -209,12 +245,16 @@ public final class AudioSession {
         result.requestID = requestID
         result.dualMuteUIDs = dualMuteUIDs
         result.restoreIssues = issues
+        let protect = ProtectionPolicy.shouldRunWatchdog(privacy: privacy, enabled: target != .restore,
+                                                           selected: selection.uids)
         do {
             try persist(ending == nil ? lifecycle : .preservingMute, reason: ending)
+            if ending == nil { watchdog?.protect(protect ? sessionID : nil) }
             let waiting = log.journal.waiting
             let eligible = selected.subtracting(waiting)
             observer.watch(inputs, selectedUIDs: selected.union(waiting))
             grants.observe(inputs, eligible: eligible, now: clock())
+            if privacy { grants.cancelReconnect() }
             if let open { grants.open(open, selected: eligible) }
             if target == .live && grants.live.isEmpty { target = .muted }
             result.connections = grants.connections
@@ -225,11 +265,14 @@ public final class AudioSession {
                 silencer.reconcile(inventory, targets: targets, restoring: [], disabled: target == .restore,
                                    dualMuteUIDs: dualMuteUIDs, now: clock(), mayOpen: mayOpen)
             }
-            result.audio = apply(inputs)
+            result.audio = apply(inputs) { _ in
+                guard let epoch else { return true }
+                return self.commandLock.withLock { self.interruption == epoch }
+            }
             // Recheck time, identity, the default and cancellation immediately
             // before opening. Only the current audit can authorize a reconnect.
             let verified = silencer.deviceStates
-            if target == .live, !recovering, prepared == nil,
+            if target == .live, !privacy, !recovering, prepared == nil,
                let candidate = grants.eligibleDefault(in: inputs, states: verified, now: clock()) {
                 targets[candidate.uid] = .live
                 var admitted = false
@@ -252,6 +295,7 @@ public final class AudioSession {
             result.deviceStates = silencer.deviceStates
             try log.recordReadback(result.deviceStates)
         } catch {
+            if !protect { watchdog?.protect(nil) }
             grants.clear()
             if target == .live { target = .muted }
             // A readback commit can fail after an open. Reassert mute using
@@ -273,8 +317,9 @@ public final class AudioSession {
     /// Revoke only this UID before presenting confirmation. Cancellation leaves
     /// its selection in place and its Live permission revoked.
     func prepareDeselect(_ uid: String) -> InputDevice? {
-        invalidateAdmission()
+        let generation = invalidateAdmission()
         return queue.sync {
+            appliedGeneration = generation
             guard !stopped, !recovering, target != .blocked, selection.uids.contains(uid) else { return nil }
             prepared = uid
             grants.revoke(uid)
@@ -316,6 +361,7 @@ public final class AudioSession {
         issues = []
         do {
             try persist(reason == nil ? lifecycle : .restoring, reason: reason, restore: Set(remaining.keys))
+            if reason != nil || selection.uids.isEmpty { watchdog?.disarm() }
             for attempt in 0..<8 where !remaining.isEmpty {
                 let current = hardware.inventory()
                 for (uid, device) in remaining {
@@ -339,8 +385,10 @@ public final class AudioSession {
     }
 
     func disableAndRestore(requestID: UInt64) {
-        invalidateAdmission()
+        interruptPendingOpens()
+        let generation = invalidateAdmission()
         queue.async { [self] in
+            appliedGeneration = generation
             guard !stopped else { return }
             self.requestID = requestID
             recovering = false
@@ -354,14 +402,17 @@ public final class AudioSession {
     public func stopAndRestore() { stop(reason: .userQuit) }
 
     public func stop(reason: TerminationReason) {
-        invalidateAdmission()
+        interruptPendingOpens()
+        let generation = invalidateAdmission()
         queue.sync {
+            appliedGeneration = generation
             guard !stopped else { return }
             timer?.cancel()
             publish = nil
             grants.clear()
             let enabled = target != .restore
-            let restore = ProtectionPolicy.shouldRestore(reason, blocked: enabled && blocked, recovering: recovering)
+            let restore = ProtectionPolicy.shouldRestore(reason, blocked: enabled && blocked,
+                                                         recovering: recovering, privacy: privacy)
             if restore && (enabled || reason.explicitRestore) {
                 let devices = hardware.inventory().devices.filter {
                     reason.explicitRestore || log.journal.devices[$0.uid]?.disposition == .controlled
@@ -376,6 +427,7 @@ public final class AudioSession {
                     wait(0.08)
                 }
             }
+            watchdog?.disarm()
             stopped = true
         }
     }

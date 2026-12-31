@@ -20,8 +20,10 @@ final class FakeControlIO: ControlIO {
     var rejected: Set<Control> = []
     var unreadable: Set<Control> = []
     var writes: [Write] = []
+    var beforeRead: ((String, Control) -> Void)?
     var beforeWrite: (() throws -> Void)?
     func read(_ control: Control, on device: InputDevice) throws -> Float? {
+        beforeRead?(device.uid, control)
         if unreadable.contains(control) { throw Failure("read") }
         return levels[device.uid]?[control]
     }

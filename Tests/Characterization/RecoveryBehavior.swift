@@ -5,8 +5,8 @@ func recoveryBehavior() {
     test("R01 originals durable before HAL, second audit releases") { f in
         let s = try f.engine()
         var observed = false
-        f.io.beforeWrite = {
-            let log = try RecoveryLog(url: f.file)
+        f.io.beforeWrite = { [file = f.file] in
+            let log = try RecoveryLog(url: file)
             observed = log.entries["a"]?.contains { $0.control == gain && $0.value == 0.75 } == true
         }
         try check(s.reconcile(one, selectedUIDs: ["a"], target: .blocked, now: 1) == .muted)

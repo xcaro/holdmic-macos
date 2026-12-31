@@ -2,15 +2,25 @@
 set -eu
 cd "$(dirname "$0")/.."
 ./Scripts/swiftpm build -c release --product HoldMic
+# Let the linker discard unused public Core operations, including Live and
+# restore, from the packaged helper. Keep these flags out of the app build.
+helperBuild="$PWD/.build/watchdog"
+./Scripts/swiftpm build -c release --scratch-path "$helperBuild" --product HoldMicWatchdog \
+    -Xswiftc -Xfrontend -Xswiftc -internalize-at-link -Xlinker -dead_strip
+helperBin="$(./Scripts/swiftpm build -c release --scratch-path "$helperBuild" --show-bin-path)"
 bin="$(./Scripts/swiftpm build -c release --show-bin-path)"
 app="$PWD/dist/HoldMic.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/Helpers" "$app/Contents/MacOS" "$app/Contents/Resources"
 plutil -lint Resources/Info.plist
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp Resources/HoldMic.icns "$app/Contents/Resources/"
 cp "$bin/HoldMic" "$app/Contents/MacOS/HoldMic"
+helper="$app/Contents/Helpers/HoldMicWatchdog"
+cp "$helperBin/HoldMicWatchdog" "$helper"
+codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --identifier app.holdmic.HoldMic.Watchdog "$helper"
+codesign --verify --strict "$helper"
 codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --identifier app.holdmic.HoldMic "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 # Refresh Finder's cached icon when rebuilding an existing bundle in place.
 touch "$app"
 printf '%s\n' "$app"

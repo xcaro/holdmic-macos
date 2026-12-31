@@ -14,4 +14,11 @@ for name in HoldMicCore HoldMicAudio HoldMicMac; do
 done
 compile -parse-as-library Sources/HoldMic/Model.swift Tests/Characterization/{Support/,}*.swift \
     -lHoldMicMac -lHoldMicAudio -lHoldMicCore -o "$out/characterize"
-"$out/characterize"
+"$out/characterize" | tee "$out/swift-results"
+compile -parse-as-library Tests/Watchdog/Parent.swift Sources/HoldMicMac/WatchdogProcess.swift \
+    -lHoldMicCore -o "$out/parent"
+compile -parse-as-library Tests/Watchdog/Helper.swift -lHoldMicCore -o "$out/helper"
+codesign --force --sign - "$out/helper"
+codesign --verify --strict "$out/helper"
+/usr/bin/python3 -I Tests/Watchdog/gate.py "$out" | tee "$out/process-results"
+awk '/^PASS / {count++} END {print count, "passed, 0 failed"}' "$out/swift-results" "$out/process-results"

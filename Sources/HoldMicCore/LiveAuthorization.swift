@@ -22,6 +22,10 @@ public struct LiveAuthorization {
         windows.removeAll()
     }
 
+    public mutating func cancelReconnect() {
+        windows.removeAll()
+    }
+
     public mutating func revoke(_ uid: String) {
         live.remove(uid)
         members.remove(uid)

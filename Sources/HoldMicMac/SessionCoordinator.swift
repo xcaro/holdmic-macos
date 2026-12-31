@@ -11,6 +11,10 @@ public extension Snapshot {
 public final class SessionCoordinator: ObservableObject {
     private let audio: AudioSession
     private let keys: ShortcutSource
+    private let watchdog: WatchdogController
+    @Published public private(set) var watchdogStatus = WatchdogStatus.off
+    @Published public private(set) var privacyEnabled: Bool
+    public var privacyRecovered: Bool { audio.privacyRecovered }
     private let defaults: UserDefaults
     private let clock: () -> TimeInterval
     private var timer: Timer?
@@ -57,8 +61,10 @@ public final class SessionCoordinator: ObservableObject {
 
     public init(folder: URL, defaults: UserDefaults = .standard, session: AudioSession? = nil,
          keys: ShortcutSource = GlobalKeys(), clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         automatic: Bool = true) throws {
+         automatic: Bool = true, watchdog: WatchdogController? = nil) throws {
         self.defaults = defaults
+        self.watchdog = watchdog ?? WatchdogController(folder: folder)
+        privacyEnabled = defaults.bool(forKey: "privacyEnabled")
         self.clock = clock
         self.keys = keys
         audio = try session ?? AudioSession(folder: folder, defaults: defaults)
@@ -78,7 +84,11 @@ public final class SessionCoordinator: ObservableObject {
             delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
         }
         keys.send = { [weak self] event in self?.send(event) }
-        audio.start(target: machine.target) { [weak self] result in
+        self.watchdog.changed = { [weak self] status in
+            self?.watchdogStatus = status
+            self?.changed()
+        }
+        audio.start(target: machine.target, watchdog: self.watchdog) { [weak self] result in
             guard let self, !self.stopped, result.requestID == self.requestID else { return }
             self.snapshot = result
             if (self.machine.target == .live && result.target != .live) ||
@@ -97,7 +107,7 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     private func refreshPresentation() {
-        presentation.update(machine: machine, snapshot: snapshot, now: now)
+        presentation.update(machine: machine, snapshot: snapshot, now: now, current: snapshot.requestID == requestID)
         changed()
     }
 
@@ -105,7 +115,8 @@ public final class SessionCoordinator: ObservableObject {
         guard !stopped else { return }
         switch event {
         case .disable: return // lifecycle command only
-        case .interrupted, .mute: break
+        case .interrupted: audio.interruptPendingOpens()
+        case .mute: break
         default:
             guard !recovering, !confirming else { return }
         }
@@ -119,7 +130,11 @@ public final class SessionCoordinator: ObservableObject {
         if case .enable = event, defaults.bool(forKey: "blocked") { next.handle(.block, now: now) }
         let newPress = machine.pressedAt == nil && next.pressedAt != nil
         let explicitOpen: Bool
-        if case .open = event { explicitOpen = next.target == .live } else { explicitOpen = false }
+        if case .open = event {
+            explicitOpen = next.target == .live
+        } else {
+            explicitOpen = newPress && next.target == .live && snapshot.mixedSummary != nil
+        }
         if newPress || explicitOpen || (next.target == .live && machine.target != .live) {
             if let issue = keys.sessionIssue {
                 interrupt(issue)
@@ -248,6 +263,16 @@ public final class SessionCoordinator: ObservableObject {
               let device = snapshot.inventory.devices.first(where: { $0.uid == uid }) else { return }
         audio.restoreWaiting(device)
     }
+
+    public func setPrivacy(_ enabled: Bool) {
+        guard privacyEnabled != enabled, !recovering, !stopped else { return }
+        privacyEnabled = enabled
+        defaults.set(enabled, forKey: "privacyEnabled")
+        audio.setPrivacy(enabled)
+        changed()
+    }
+
+    public func retryWatchdog() { watchdog.retry() }
 
     public func continueRecovery() {
         guard recovering else { return }
