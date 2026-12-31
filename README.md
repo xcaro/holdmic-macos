@@ -61,7 +61,7 @@ Unblocking leaves the mics muted. HoldMic restores any gain it lowered when you 
 
 The icon summarizes the state of the selected, connected mics. If HoldMic cannot verify one mic, open the menu to check each mic's status. The others still receive commands.
 
-In **Settings… → General → Menu bar icon**, choose one of seven styles. Each option shows **Live** and **Muted** side by side. Choose **Outline** for a green outlined mic when live and a red slashed mic when muted. **Corner Dot** is the default. The change takes effect immediately and persists across launches. Colors adapt to light and dark backgrounds. HoldMic never measures audio levels.
+In **Settings… → General → Menu bar icon**, choose one of six styles. Each option shows **Live** and **Muted** side by side. Choose **Outline** for a green outlined mic when live and a red slashed mic when muted. **Corner Dot** is the default. The change takes effect immediately and persists across launches. Colors adapt to light and dark backgrounds. HoldMic never measures audio levels.
 
 | Menu bar icon | Meaning |
 | --- | --- |
@@ -70,7 +70,7 @@ In **Settings… → General → Menu bar icon**, choose one of seven styles. Ea
 | Slashed mic with a red accent | Mute confirmed. The menu shows **Standby** while Push to Talk waits for a key press, or **Muted** otherwise. |
 | Padlock | **Blocked**. Mute is confirmed and the shortcut is locked. |
 | Power button | **Disabled**. Control is off. Check the menu for mics that need to reconnect before HoldMic can restore them. |
-| Warning triangle | **Error**. HoldMic could not verify a selected mic's state or encountered a problem during restoration. Open the menu for details. |
+| Warning triangle, or a mic with a yellow exclamation badge in **Badge** | **Error**. HoldMic could not verify a selected mic's state or encountered a problem during restoration. Open the menu for details. |
 | Question mark in a diamond | **No active microphones**. All selected mics are disconnected. |
 
 ## Launch at login

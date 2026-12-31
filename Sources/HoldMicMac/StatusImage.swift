@@ -2,7 +2,7 @@ import AppKit
 import HoldMicCore
 
 public enum MenuBarStyle: String, CaseIterable {
-    case cornerDot, sideDot, circle, rounded, underline, badge, outline
+    case cornerDot, sideDot, rounded, underline, badge, outline
 
     public static let defaultStyle = Self.cornerDot
 
@@ -10,7 +10,6 @@ public enum MenuBarStyle: String, CaseIterable {
         switch self {
         case .cornerDot: return "Corner Dot"
         case .sideDot: return "Side Dot"
-        case .circle: return "Circle"
         case .rounded: return "Rounded"
         case .underline: return "Underline"
         case .badge: return "Badge"
@@ -68,11 +67,15 @@ private extension Indicator {
     func drawStatus(in context: CGContext, style: MenuBarStyle, dark: Bool) {
         let ink = NSColor(rgb: dark ? 0xF8FAFE : 0x192130)
         let color = accent(dark: dark)
-        // Dark menu bars use brighter accents. Deepen fills to keep white symbols legible.
-        let background = color?.blended(withFraction: dark ? 0.3 : 0, of: .black) ?? .systemGray
+        // In Badge, the exclamation mark carries the warning on its own.
+        let errorBadge = style == .badge && self == .error
+        // Keep white marks legible on the yellow warning badge and other bright accents.
+        let background = errorBadge
+            ? NSColor(rgb: dark ? 0xBB8D00 : 0xB58A00)
+            : color?.blended(withFraction: dark ? 0.3 : 0, of: .black) ?? .systemGray
 
         func glyph(_ height: CGFloat, _ color: NSColor, x: CGFloat = 0, y: CGFloat = 0) {
-            if self == .muted || self == .live || self == .idle {
+            if self == .muted || self == .live || self == .idle || errorBadge {
                 context.saveGState()
                 context.translateBy(x: x, y: y)
                 context.scaleBy(x: height / 18, y: height / 18)
@@ -120,10 +123,6 @@ private extension Indicator {
                 context.setLineWidth(1.5)
                 context.strokeEllipse(in: dot.insetBy(dx: 0.75, dy: 0.75))
             }
-        case .circle:
-            background.setFill()
-            context.fillEllipse(in: CGRect(x: -9, y: -9, width: 18, height: 18))
-            glyph(14, .white)
         case .rounded:
             background.setFill()
             NSBezierPath(roundedRect: CGRect(x: -12.5, y: -9, width: 25, height: 18),
@@ -140,6 +139,7 @@ private extension Indicator {
             switch self {
             case .live: drawOutline(in: context, color: NSColor(rgb: dark ? 0x52D88F : 0x087E43))
             case .muted: drawOutline(in: context, color: NSColor(rgb: dark ? 0xFF827E : 0xCC352F))
+            case .blocked: drawOutline(in: context, color: color ?? ink)
             default: glyph(18, color ?? ink)
             }
         }
@@ -149,6 +149,19 @@ private extension Indicator {
         color.setStroke()
         context.setLineWidth(1.4)
         context.setLineCap(.round)
+        if self == .blocked {
+            // Match the microphone's height and cradle width.
+            let body = CGRect(x: -5.3, y: -7.3, width: 10.6, height: 8.6)
+            context.move(to: CGPoint(x: -3, y: body.maxY))
+            context.addArc(center: CGPoint(x: 0, y: 4.3), radius: 3,
+                           startAngle: .pi, endAngle: 0, clockwise: true)
+            context.addLine(to: CGPoint(x: 3, y: body.maxY))
+            context.addPath(CGPath(roundedRect: body, cornerWidth: 2, cornerHeight: 2, transform: nil))
+            context.move(to: CGPoint(x: 0, y: body.midY + 0.75))
+            context.addLine(to: CGPoint(x: 0, y: body.midY - 0.75))
+            context.strokePath()
+            return
+        }
         let capsule = CGRect(x: -3, y: -2.5, width: 6, height: 9.8)
         context.addPath(CGPath(roundedRect: capsule, cornerWidth: 3, cornerHeight: 3, transform: nil))
         context.move(to: CGPoint(x: -5.3, y: 0.5))
@@ -177,7 +190,7 @@ private extension Indicator {
             slash.addLine(to: CGPoint(x: 6.4, y: -6.4))
             context.addPath(slash)
             context.strokePath()
-            // Leave air on both sides of the slash, even over a colored disc.
+            // Leave air on both sides of the slash, even over a colored background.
             context.addRect(CGRect(x: -10, y: -10, width: 20, height: 20))
             context.addPath(slash.copy(strokingWithWidth: 3.65, lineCap: .round, lineJoin: .round, miterLimit: 1))
             context.clip(using: .evenOdd)

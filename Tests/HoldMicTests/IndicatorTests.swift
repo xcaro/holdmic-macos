@@ -355,8 +355,25 @@ final class IndicatorTests: XCTestCase {
         }
     }
 
+    func testErrorBadgeShowsAPlainMicWithAYellowWarning() throws {
+        for dark in [false, true] {
+            let image = Indicator.error.statusImage(style: .badge, dark: dark)
+            let data = try XCTUnwrap(image.tiffRepresentation)
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+            func pixel(_ x: Int, _ y: Int) throws -> NSColor {
+                try XCTUnwrap(bitmap.colorAt(x: x * bitmap.pixelsWide / 20,
+                                             y: y * bitmap.pixelsHigh / 20)?.usingColorSpace(.sRGB))
+            }
+            // Solid across the mic capsule, with no Live waveform or Mute slash.
+            for x in 5...9 { XCTAssertGreaterThan(try pixel(x, 5).alphaComponent, 0.9) }
+            let badge = try pixel(17, 13)
+            XCTAssertGreaterThan(badge.redComponent, badge.greenComponent)
+            XCTAssertGreaterThan(badge.greenComponent - badge.blueComponent, 0.4)
+        }
+    }
+
     func testIconsWithBackgroundsUseWhiteForegrounds() throws {
-        for style in [MenuBarStyle.circle, .rounded, .badge] {
+        for style in [MenuBarStyle.rounded, .badge] {
             for state in Indicator.allCases {
                 if style == .badge && (state == .idle || state == .disabled) { continue }
                 for dark in [false, true] {
@@ -404,6 +421,24 @@ final class IndicatorTests: XCTestCase {
 
         XCTAssertFalse(try hasInkAtCenter(.live), "The live microphone capsule is hollow")
         XCTAssertTrue(try hasInkAtCenter(.muted), "The mute slash crosses the microphone capsule")
+    }
+
+    func testOutlinedLockHasClearSpaceOnBothSidesOfTheKeyhole() throws {
+        for dark in [false, true] {
+            let image = Indicator.blocked.statusImage(style: .outline, dark: dark)
+            let data = try XCTUnwrap(image.tiffRepresentation)
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+            // A line through the lock body crosses two edges and a separate keyhole.
+            let y = bitmap.pixelsHigh * 13 / 20
+            var strokes = 0
+            var inStroke = false
+            for x in 0..<bitmap.pixelsWide {
+                let ink = try XCTUnwrap(bitmap.colorAt(x: x, y: y)).alphaComponent > 0.5
+                if ink && !inStroke { strokes += 1 }
+                inStroke = ink
+            }
+            XCTAssertEqual(strokes, 3)
+        }
     }
 
     func testEmptySelectionStartsIdleAndLooksDifferentFromLive() throws {
