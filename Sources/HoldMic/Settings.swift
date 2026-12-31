@@ -3,7 +3,7 @@ import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
-private enum SettingsTab: String, CaseIterable {
+enum SettingsTab: String, CaseIterable {
     case controls = "Controls"
     case microphones = "Microphones"
     case hud = "HUD & Sound"
@@ -22,28 +22,81 @@ private enum SettingsTab: String, CaseIterable {
 @Observable
 private final class SettingsSelection {
     var tab: SettingsTab = .controls
+    var maxContentHeight: CGFloat?
 }
 
 @MainActor
-final class SettingsWindow {
+final class SettingsWindow: NSObject, NSWindowDelegate {
     private let selection = SettingsSelection()
-    private let window: NSWindow
+    private let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable],
+                                  backing: .buffered, defer: true)
 
     init(model: Model) {
         if model.snapshot.selection.names.isEmpty { selection.tab = .microphones }
-        let view = SettingsView(model: model, selection: selection)
-        window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        super.init()
         window.title = "HoldMic Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
+        window.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(updateHeightLimit),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        updateHeightLimit()
+        let content = SettingsView(model: model, selection: selection)
+            .modifier(SettingsWindowSizing(window: window))
+        let host = NSHostingController(rootView: content)
+        window.contentViewController = host
+        window.setContentSize(host.view.fittingSize)
         window.center()
     }
 
     func show(forInputMonitoring: Bool = false) {
         if forInputMonitoring { selection.tab = .controls }
+        updateHeightLimit()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        updateHeightLimit()
+    }
+
+    @objc private func updateHeightLimit() {
+        guard let screen = window.screen ?? NSScreen.main else { return }
+        selection.maxContentHeight = floor(window.contentRect(forFrameRect: screen.visibleFrame).height)
+    }
+}
+
+struct SettingsWindowSizing: ViewModifier {
+    weak var window: NSWindow?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0) }
+            // Let AppKit animate through intermediate heights without moving the header.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .clipped()
+    }
+
+    private func resize(to height: CGFloat) {
+        guard let window else { return }
+        var frame = window.frame
+        let delta = height - window.contentRect(forFrameRect: frame).height
+        frame.size.height += delta
+        frame.origin.y -= delta
+        if let visible = window.screen?.visibleFrame {
+            frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
+        }
+        guard window.isVisible, !reduceMotion else {
+            window.setFrame(frame, display: true)
+            return
+        }
+        // Even a return to the current height must cancel the previous animation.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            window.animator().setFrame(frame, display: true)
+        }
     }
 }
 
@@ -53,7 +106,7 @@ private struct SettingsView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 0) {
+        SettingsLayout(tab: selection.tab, maxHeight: selection.maxContentHeight) {
             HStack(spacing: 6) {
                 ForEach(SettingsTab.allCases, id: \.self) { tab in
                     SettingsTabButton(tab: tab, selection: selection)
@@ -64,27 +117,13 @@ private struct SettingsView: View {
             Divider()
             status
             Divider()
-
-            ScrollView {
-                panel
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
+        } panel: {
+            switch selection.tab {
+            case .controls: ControlsSettingsView(model: model)
+            case .microphones: MicrophonesSettingsView(model: model)
+            case .hud: HUDSettingsView(model: model)
+            case .general: GeneralSettingsView(model: model)
             }
-            .id(selection.tab)
-            .background(Color.primary.opacity(0.036))
-        }
-        .frame(width: 524, height: 560)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    @ViewBuilder
-    private var panel: some View {
-        switch selection.tab {
-        case .controls: ControlsSettingsView(model: model)
-        case .microphones: MicrophonesSettingsView(model: model)
-        case .hud: HUDSettingsView(model: model)
-        case .general: GeneralSettingsView(model: model)
         }
     }
 
@@ -124,6 +163,33 @@ private struct SettingsView: View {
         .padding(.horizontal, 20)
         .frame(height: 40)
         .background(.background.opacity(0.45))
+    }
+}
+
+struct SettingsLayout<Header: View, Panel: View>: View {
+    let tab: SettingsTab
+    let maxHeight: CGFloat?
+    @ViewBuilder let header: Header
+    @ViewBuilder let panel: Panel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                panel
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+            }
+            .id(tab)
+            .scrollBounceBehavior(.basedOnSize)
+            .background(Color.primary.opacity(0.036))
+        }
+        .frame(width: 524)
+        // Ask for the full panel height, with scrolling only beyond the screen limit.
+        .frame(maxHeight: maxHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
