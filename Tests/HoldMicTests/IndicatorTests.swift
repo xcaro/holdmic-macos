@@ -10,16 +10,17 @@ final class IndicatorTests: XCTestCase {
         var snapshot = Snapshot()
         snapshot.target = .muted
         snapshot.audio = .muted
-        func refresh(_ now: TimeInterval, _ icon: Indicator, _ hud: Indicator, persistent: Bool) {
-            display.update(machine: machine, snapshot: snapshot, now: now)
+        func refresh(_ now: TimeInterval, _ icon: Indicator, _ hud: Indicator, persistent: Bool, current: Bool = true) {
+            display.update(machine: machine, snapshot: snapshot, now: now, current: current)
             XCTAssertEqual(display.indicator, icon)
-            XCTAssertEqual(display.feedback?.state, hud)
-            XCTAssertEqual(display.feedback?.persistent, persistent)
+            XCTAssertEqual(display.hudFeedback?.state, hud)
+            XCTAssertEqual(display.hudFeedback?.persistent, persistent)
+            XCTAssertEqual(display.feedback?.state, current && !snapshot.awaitingReadback ? hud : nil)
         }
 
         refresh(0, .standby, .muted, persistent: false)
         machine.handle(.down, now: 1)
-        refresh(1, .standby, .muted, persistent: false)
+        refresh(1, .standby, .muted, persistent: false, current: false)
         snapshot.target = .live
         snapshot.audio = .error(["Awaiting readback"])
         snapshot.awaitingReadback = true
@@ -31,8 +32,11 @@ final class IndicatorTests: XCTestCase {
 
         machine.handle(.up, now: 2, delay: 0.15)
         refresh(2, .live, .live, persistent: true)
+        // A group with at least one live mic still shows Live.
+        snapshot.audio = .mixed
+        refresh(2.1, .live, .live, persistent: true)
         machine.handle(.timer, now: 2.16)
-        refresh(2.16, .live, .live, persistent: true)
+        refresh(2.16, .live, .live, persistent: true, current: false)
         snapshot.target = .muted
         snapshot.audio = .muted
         refresh(2.17, .standby, .muted, persistent: false)
@@ -49,19 +53,23 @@ final class IndicatorTests: XCTestCase {
             snapshot.audio = .live
             display.update(machine: machine, snapshot: snapshot, now: 0)
             machine.handle(.down, now: 1)
-            display.update(machine: machine, snapshot: snapshot, now: 1)
+            display.update(machine: machine, snapshot: snapshot, now: 1, current: false)
             XCTAssertEqual(display.indicator, .live)
+            XCTAssertEqual(display.hudFeedback?.state, .live)
             let deadline = try XCTUnwrap(display.deadline)
             XCTAssertLessThanOrEqual(deadline, 1.080)
             var stalled = display
-            stalled.update(machine: machine, snapshot: snapshot, now: deadline)
+            stalled.update(machine: machine, snapshot: snapshot, now: deadline, current: false)
             XCTAssertEqual(stalled.indicator, .error)
+            XCTAssertNil(stalled.hudFeedback)
+            XCTAssertNil(stalled.feedback)
             XCTAssertNil(stalled.deadline)
 
             snapshot.target = .muted
             snapshot.audio = result
             display.update(machine: machine, snapshot: snapshot, now: 1.005)
             XCTAssertEqual(display.indicator, Indicator(intent: .muted, observed: result))
+            XCTAssertEqual(display.hudFeedback, display.feedback)
             XCTAssertNil(display.deadline)
             if case .error = result {
                 XCTAssertEqual(display.feedback?.state, .error)
@@ -87,6 +95,7 @@ final class IndicatorTests: XCTestCase {
         display.update(machine: machine, snapshot: snapshot, now: 1.012)
         XCTAssertEqual(display.indicator, .live)
         XCTAssertNil(display.feedback)
+        XCTAssertNil(display.hudFeedback)
         snapshot.target = .muted
         snapshot.audio = .muted
         display.update(machine: machine, snapshot: snapshot, now: 1.020)
@@ -99,6 +108,29 @@ final class IndicatorTests: XCTestCase {
         display.update(machine: machine, snapshot: snapshot, now: 2.010)
         XCTAssertEqual(display.indicator, .error)
         XCTAssertNil(display.feedback)
+        XCTAssertNil(display.deadline)
+    }
+
+    func testToggleReleaseDuringQuickReversalDoesNotClearHUDOrConfirmOldSnapshot() {
+        var machine = TalkMachine(mode: .toggle)
+        var display = MicrophonePresentation()
+        var snapshot = Snapshot()
+        snapshot.target = .muted
+        snapshot.audio = .muted
+        display.update(machine: machine, snapshot: snapshot, now: 0)
+
+        // Both taps finish before a new snapshot arrives.
+        let events: [TalkMachine.Event] = [.down, .up, .down, .up]
+        for (index, event) in events.enumerated() {
+            let now = 1 + Double(index) * 0.010
+            machine.handle(event, now: now)
+            display.update(machine: machine, snapshot: snapshot, now: now, current: false)
+            XCTAssertEqual(display.hudFeedback?.state, .muted)
+            XCTAssertNil(display.feedback)
+            XCTAssertEqual(display.deadline, 1.060)
+        }
+        display.update(machine: machine, snapshot: snapshot, now: 1.031, current: true)
+        XCTAssertEqual(display.feedback?.state, .muted)
         XCTAssertNil(display.deadline)
     }
 

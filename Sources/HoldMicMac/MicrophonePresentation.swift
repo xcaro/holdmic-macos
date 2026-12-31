@@ -4,38 +4,41 @@ import HoldMicCore
 /// Keep the menu icon and the HUD together while Core Audio processes a hotkey.
 public struct MicrophonePresentation {
     public private(set) var indicator: Indicator = .idle
-    public private(set) var feedback: MicrophoneFeedback?
+    // A pending request leaves the verified HUD in place, but cannot trigger a cue.
+    public private(set) var hudFeedback: MicrophoneFeedback?
+    public var feedback: MicrophoneFeedback? { deadline == nil ? hudFeedback : nil }
     public private(set) var deadline: TimeInterval?
     private var target: Target = .restore
 
     public init() {}
 
     public mutating func update(machine: TalkMachine, snapshot: Snapshot, now: TimeInterval, current: Bool = true) {
-        if !current { feedback = nil }
         let previous = target
         target = machine.target
+        let reversing = previous != target && deadline != nil
         switch (previous, target) {
         case (.muted, .live), (.live, .muted):
-            if indicator == .live || indicator == .muted || indicator == .standby {
-                // On a quick reversal the old snapshot can appear to match
-                // again. Wait for the queued result without extending the wait.
-                if let deadline, now < deadline, snapshot.target == target { return }
-                if deadline == nil { deadline = now + 0.060 }
+            if deadline == nil, indicator == .live || indicator == .muted || indicator == .standby {
+                deadline = now + 0.060
             }
         default:
             if previous != target { deadline = nil }
         }
 
         if let deadline, now < deadline {
+            // A quick reversal can make the old snapshot match again, even
+            // on subsequent key events before the new result arrives.
+            if snapshot.target == target && (reversing || !current) { return }
             switch (snapshot.target, snapshot.audio) {
             case (_, .error) where snapshot.awaitingReadback: return
             case (.muted, .muted) where target == .live: return
-            case (.live, .live) where target == .muted:
+            case (.live, .live) where target == .muted,
+                 (.live, .mixed) where target == .muted:
                 // A late open after a quick tap invalidates the muted icon.
                 // Don't play a cue for the superseded request.
                 if indicator != .live {
                     indicator = .live
-                    feedback = nil
+                    hudFeedback = nil
                 }
                 return
             default: break
@@ -44,11 +47,12 @@ public struct MicrophonePresentation {
 
         deadline = nil
         guard current else {
+            hudFeedback = nil
             indicator = snapshot.deviceStates.values.contains(.live) ? .live : .error
             return
         }
         indicator = target == .blocked && snapshot.target != .blocked
             ? .error : Indicator(intent: machine.intent, observed: snapshot.audio)
-        feedback = MicrophoneFeedback(machine: machine, confirmedTarget: snapshot.target, audio: snapshot.audio)
+        hudFeedback = MicrophoneFeedback(machine: machine, confirmedTarget: snapshot.target, audio: snapshot.audio)
     }
 }

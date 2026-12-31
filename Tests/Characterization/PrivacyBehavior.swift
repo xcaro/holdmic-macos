@@ -221,11 +221,13 @@ func privacyBehavior() {
     test("W12 stale matching target cannot confirm current open") { f in
         let m = try f.launch()
         m.send(.open)
+        try check(m.presentation.hudFeedback?.state == .muted && m.presentation.feedback == nil)
         f.flush()
         try check(m.presentation.feedback?.state == .live)
         m.send(.mute)
+        try check(m.presentation.hudFeedback?.state == .live && m.presentation.feedback == nil)
         m.send(.open)
-        try check(m.presentation.feedback == nil)
+        try check(m.presentation.hudFeedback?.state == .live && m.presentation.feedback == nil)
         f.flush()
         try check(m.presentation.feedback?.state == .live)
     }

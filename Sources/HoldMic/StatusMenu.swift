@@ -56,9 +56,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if item.button?.image !== image { item.button?.image = image }
         item.button?.toolTip = label
         item.button?.setAccessibilityLabel(label)
-        let feedback = model.presentation.feedback
-        let hudFeedback = feedback?.forHUD(enabled: model.showHUD, alwaysShowWhileLive: model.alwaysShowHUDWhileLive)
+        let presentation = model.presentation
+        let hudFeedback = presentation.hudFeedback?.forHUD(
+            enabled: model.showHUD, alwaysShowWhileLive: model.alwaysShowHUDWhileLive)
         hud.update(hudFeedback, style: model.hudStyle, layout: model.hudLayout)
+        let feedback = presentation.feedback
         if let sound = sounds.next(feedback, enabled: model.playSounds) {
             playing?.stop()
             playing = sound
