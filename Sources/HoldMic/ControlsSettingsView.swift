@@ -72,8 +72,7 @@ struct ControlsSettingsView: View {
     private var explanation: String {
         switch model.machine.mode {
         case .hybrid:
-            let threshold = Int(TalkMachine.hybridHoldThreshold * 1000)
-            return "Hold to talk. Release to mute after the delay. Tap (under \(threshold) ms) to stay live. Tap again to mute immediately."
+            return "Hold to talk. Release to mute after the delay. Tap to stay live. Tap again to mute immediately."
         case .pushToTalk: return "Hold to speak. Release to mute after the delay."
         case .pushToMute: return "Starts muted. Press and release once to go live, then hold to mute."
         case .toggle: return "Press once to go live. Press again to mute."
