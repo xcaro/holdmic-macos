@@ -71,6 +71,10 @@ final class Model: ObservableObject {
     var onlyWhenAlone: Bool { session.onlyWhenAlone }
     var enabled: Bool { session.enabled }
     var recovering: Bool { session.recovering }
+    var globalDualMute: Bool {
+        get { snapshot.globalDualMute }
+        set { session.setGlobalDualMute(newValue) }
+    }
     var privacyEnabled: Bool {
         get { session.privacyEnabled }
         set { session.setPrivacy(newValue) }

@@ -4,6 +4,8 @@ import HoldMicAudio
 
 public struct Snapshot: Equatable {
     public var target = Target.restore
+    public var globalDualMute = false
+    // Keep the individual checkbox values visible even while the override is on.
     public var dualMuteUIDs: Set<String> = []
     public var dualMutedUIDs: Set<String> = []
     public var inventory = Inventory(devices: [])
@@ -49,7 +51,9 @@ public final class AudioSession {
     private var appliedGeneration: UInt64 = 0
     private var interruption: UInt64 = 0
     private var selection: Selection
+    private var globalDualMute: Bool
     private var dualMuteUIDs: Set<String>
+    private var effectiveDualMuteUIDs: Set<String> { globalDualMute ? selection.uids : dualMuteUIDs }
     private var target = Target.restore
     private var timer: DispatchSourceTimer?
     private let observe: (DispatchQueue, @escaping () -> Void) -> InventoryObserver
@@ -60,6 +64,7 @@ public final class AudioSession {
     private var publish: ((Snapshot) -> Void)?
     private let defaults: UserDefaults
     private let selectionKey = "controlledInputs"
+    private let globalDualMuteKey = "globalDualMute"
     private let dualMuteKey = "dualMuteInputs"
     public let needsRecovery: Bool
 
@@ -76,10 +81,11 @@ public final class AudioSession {
         self.defaults = defaults
         // The old priority list contains unchosen system defaults. Never import it.
         selection = Selection(names: defaults.dictionary(forKey: selectionKey) as? [String: String] ?? [:])
+        globalDualMute = defaults.bool(forKey: globalDualMuteKey)
         dualMuteUIDs = Set(defaults.stringArray(forKey: dualMuteKey) ?? []).intersection(selection.uids)
         var settings = Journal()
         settings.selectedUIDs = selection.uids
-        settings.dualMuteUIDs = dualMuteUIDs
+        settings.dualMuteUIDs = globalDualMute ? settings.selectedUIDs : dualMuteUIDs
         settings.enabled = !defaults.bool(forKey: "disabled")
         settings.blocked = defaults.bool(forKey: "blocked")
         privacy = defaults.bool(forKey: "privacyEnabled")
@@ -184,9 +190,18 @@ public final class AudioSession {
         defaults.set(dualMuteUIDs.sorted(), forKey: dualMuteKey)
     }
 
+    public func setGlobalDualMute(_ enabled: Bool) {
+        queue.async { [self] in
+            guard !stopped, globalDualMute != enabled else { return }
+            globalDualMute = enabled
+            defaults.set(enabled, forKey: globalDualMuteKey)
+            audit()
+        }
+    }
+
     public func setDualMute(_ uid: String, _ enabled: Bool) {
         queue.async { [self] in
-            guard !stopped, selection.uids.contains(uid) else { return }
+            guard !stopped, !globalDualMute, selection.uids.contains(uid) else { return }
             if enabled { dualMuteUIDs.insert(uid) } else { dualMuteUIDs.remove(uid) }
             defaults.set(dualMuteUIDs.sorted(), forKey: dualMuteKey)
             audit()
@@ -214,7 +229,7 @@ public final class AudioSession {
             let sameSession = journal.sessionID == sessionID
             journal.sessionID = sessionID
             journal.selectedUIDs = selection.uids
-            journal.dualMuteUIDs = dualMuteUIDs
+            journal.dualMuteUIDs = effectiveDualMuteUIDs
             journal.enabled = enabled
             journal.privacyEnabled = privacy
             journal.blocked = blocked
@@ -243,6 +258,7 @@ public final class AudioSession {
         result.inventory = inputs
         result.selection = selection
         result.requestID = requestID
+        result.globalDualMute = globalDualMute
         result.dualMuteUIDs = dualMuteUIDs
         result.restoreIssues = issues
         let protect = ProtectionPolicy.shouldRunWatchdog(privacy: privacy, enabled: target != .restore,
@@ -263,7 +279,7 @@ public final class AudioSession {
             })
             func apply(_ inventory: Inventory, mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
                 silencer.reconcile(inventory, targets: targets, restoring: [], disabled: target == .restore,
-                                   dualMuteUIDs: dualMuteUIDs, now: clock(), mayOpen: mayOpen)
+                                   dualMuteUIDs: effectiveDualMuteUIDs, now: clock(), mayOpen: mayOpen)
             }
             result.audio = apply(inputs) { _ in
                 guard let epoch else { return true }
@@ -303,7 +319,7 @@ public final class AudioSession {
             let owned = selected.union(log.journal.waiting).intersection(silencer.pendingUIDs)
             let safe = Dictionary(uniqueKeysWithValues: owned.map { ($0, blocked ? Target.blocked : .muted) })
             _ = silencer.reconcile(inputs, targets: safe, restoring: [], disabled: target == .restore,
-                                   dualMuteUIDs: dualMuteUIDs, now: clock())
+                                   dualMuteUIDs: effectiveDualMuteUIDs, now: clock())
             result.deviceStates = silencer.deviceStates
             result.audio = .error([error.localizedDescription])
         }

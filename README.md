@@ -47,7 +47,9 @@ The first time you open Settings after launch, HoldMic shows **Controls** if you
 
 ### Dual mute
 
-When you block a mic, HoldMic tries to activate the device's mute control and set its gain to zero. To use both methods for ordinary muting, turn on **Use dual mute every time** under each selected mic in **Settings… → Microphones**.
+Dual mute uses the microphone's mute control and sets its gain to zero when supported. **Block** always requests both. For ordinary muting, go to **Settings… → Microphones** and turn on **Use dual mute every time** under each mic that needs it.
+
+Turn on **Use dual mute for all selected microphones** to cover the whole group, including mics you select later. The individual checkboxes stay locked and show your saved choices. Turn the switch off to use those choices again.
 
 - **Dual muted** means HoldMic has confirmed both mute and zero gain across all channels.
 - If a mic supports only one method, HoldMic uses it and shows **Muted** once confirmed.

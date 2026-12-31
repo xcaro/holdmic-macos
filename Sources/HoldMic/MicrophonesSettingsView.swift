@@ -28,13 +28,14 @@ struct MicrophonesSettingsView: View {
                     .padding(.horizontal, 2)
             }
 
-            if !model.snapshot.selection.names.isEmpty {
-                SettingsSection("Dual mute") {
-                    Text("HoldMic mutes the device and sets its gain to zero when supported. Block always requests both, even when this option is off.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 2)
+            SettingsSection("Dual mute") {
+                SettingsGroup {
+                    SettingsSwitch("Use dual mute for all selected microphones", isOn: $model.globalDualMute)
                 }
+                Text("HoldMic mutes the mic and sets gain to zero when supported. Block always tries both. Turn this off to use each mic’s saved setting.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 2)
             }
         }
     }
@@ -81,6 +82,7 @@ struct MicrophonesSettingsView: View {
                     get: { model.snapshot.dualMuteUIDs.contains(mic.id) },
                     set: { model.setDualMute(mic, $0) }))
                     .toggleStyle(.checkbox)
+                    .disabled(model.globalDualMute)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 21)

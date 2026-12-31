@@ -45,4 +45,59 @@ func compatibilityBehavior() {
         f.flush()
         try check(f.io.levels["b"]?[mute] == 0 && m.snapshot.selection.uids == ["a"])
     }
+    test("C03 global dual mute preserves individual settings across relaunch") { f in
+        f.io.inputs = both
+        f.defaults.set(["a"], forKey: "dualMuteInputs")
+        let m = try f.launch(selected: ["a": "A", "b": "B"])
+        try check(!m.globalDualMute && m.snapshot.dualMutedUIDs == ["a"])
+
+        m.globalDualMute = true
+        f.flush()
+        try check(m.globalDualMute && m.snapshot.dualMutedUIDs == ["a", "b"])
+        try check(f.io.levels["b"] == [mute: 1, gain: 0])
+        try check(try RecoveryLog(url: f.file).journal.dualMuteUIDs == ["a", "b"])
+        m.setDualMute(m.snapshot.microphones[0], false)
+        m.setDualMute(m.snapshot.microphones[1], true)
+        f.flush()
+        try check(m.snapshot.dualMuteUIDs == ["a"] && f.defaults.stringArray(forKey: "dualMuteInputs") == ["a"])
+
+        m.terminationReason = .userQuit
+        m.stop()
+        let next = try f.launch(selected: nil)
+        try check(next.globalDualMute && next.snapshot.dualMuteUIDs == ["a"])
+        try check(next.snapshot.dualMutedUIDs == ["a", "b"])
+        next.globalDualMute = false
+        f.flush()
+        try check(!next.globalDualMute && next.snapshot.dualMutedUIDs == ["a"])
+        try check(try RecoveryLog(url: f.file).journal.dualMuteUIDs == ["a"])
+        try check(f.io.levels["b"] == [mute: 1, gain: 0])
+        next.send(.open)
+        f.flush()
+        next.send(.mute)
+        f.flush()
+        try check(f.io.levels["a"]?[gain] == 0 && f.io.levels["b"]?[gain] == 0.5)
+    }
+    test("C04 global dual mute follows selection and reconnects without changing Live") { f in
+        f.io.inputs = both
+        let m = try f.launch(selected: [:])
+        m.globalDualMute = true
+        f.flush()
+        try check(m.globalDualMute && f.io.writes.isEmpty)
+        m.setControlled(m.snapshot.microphones[1], true)
+        f.flush()
+        try check(m.snapshot.dualMutedUIDs == ["b"] && m.snapshot.dualMuteUIDs.isEmpty)
+        f.flush(one)
+        f.io.levels["b"] = [mute: 0, gain: 0.5]
+        f.flush(both)
+        try check(m.snapshot.dualMutedUIDs == ["b"] && f.io.levels["a"] == [mute: 0, gain: 0.75])
+        m.send(.open)
+        f.flush()
+        let writes = f.io.writes
+        m.globalDualMute = false
+        f.flush()
+        try check(m.snapshot.audio == .live && f.io.writes == writes && m.snapshot.dualMuteUIDs.isEmpty)
+        m.setDualMute(m.snapshot.microphones[1], true)
+        f.flush()
+        try check(m.snapshot.dualMuteUIDs == ["b"])
+    }
 }

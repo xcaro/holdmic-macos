@@ -223,6 +223,10 @@ public final class SessionCoordinator: ObservableObject {
         audio.setControlled(uid, controlled)
     }
 
+    public func setGlobalDualMute(_ enabled: Bool) {
+        audio.setGlobalDualMute(enabled)
+    }
+
     public func setDualMute(_ uid: String, _ enabled: Bool) {
         audio.setDualMute(uid, enabled)
     }
