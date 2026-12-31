@@ -83,7 +83,9 @@ In **Settings… → HUD & Sound**, **Play a sound on mute and unmute** is off b
 
 Turn on **Always show while live** to keep the HUD visible whenever the mics are live, including in Toggle and Push to Mute modes and after choosing **Go Live** from the menu. This option is off by default. Changes take effect immediately, even if the mics are already live. Turning off **Show on-screen status** hides the HUD and preserves this preference.
 
-Under **Style**, choose **Flat**, **Frosted Glass**, **Liquid Glass** (the default), or **Compact Glass** (just an icon and three bars). Use the inline **Preview** to compare states without changing the mic settings. HoldMic remembers your choice across launches. The animated bars indicate that the mic is live. They do not measure sound levels. Liquid Glass and Compact Glass use native glass effects on macOS 26 or later when built with Xcode 26 or later. Older versions use a blurred background.
+Under **Style**, choose **Flat**, **Frosted Glass**, **Liquid Glass**, or **Compact Glass** (just an icon and three bars). Use the inline **Preview** to compare states without changing the mic settings. HoldMic remembers your choice across launches. The animated bars indicate that the mic is live. They do not measure sound levels.
+
+**Liquid Glass** and **Compact Glass** require macOS 26 or later and a build made with Xcode 26 or later. Both follow the macOS appearance. Liquid Glass is the default when available. Otherwise, the two options are disabled and HoldMic uses **Frosted Glass** by default. If your saved style is unavailable, HoldMic shows Frosted Glass and keeps your preference for a future upgrade. **Flat** stays dark and Frosted Glass stays light.
 
 Under **Position**, pick one of six locations to see where the HUD will appear. The default is **Top center**. HoldMic saves the position separately from the style and applies it to each display, keeping the HUD clear of the menu bar, camera housing, and Dock.
 

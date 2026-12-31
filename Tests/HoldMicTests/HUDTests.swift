@@ -1,20 +1,58 @@
+import SwiftUI
 import XCTest
 import HoldMicMac
+@testable import HoldMic
 
 final class HUDTests: XCTestCase {
-    func testFourStyleChoicesPersistIndependentlyOfVisibilityAndMenuIcon() throws {
+    func testGlassAvailabilityAndDefaultStyle() {
+        #if compiler(>=6.2)
+        let nativeGlass = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+        #else
+        let nativeGlass = false
+        #endif
+        XCTAssertEqual(HUDStyle.allCases.filter(\.isAvailable),
+                       nativeGlass ? HUDStyle.allCases : [.flat, .frostedGlass])
+        XCTAssertEqual(HUDStyle.defaultStyle, nativeGlass ? .liquidGlass : .frostedGlass)
+    }
+
+    @MainActor
+    func testGlassHUDsReverseContrastWithAppearance() throws {
+        try XCTSkipUnless(HUDStyle.liquidGlass.isAvailable, "Native glass requires macOS 26 and Xcode 26.")
+        for style in [HUDStyle.liquidGlass, .compactGlass] {
+            for scheme in [ColorScheme.light, .dark] {
+                let hud = HUDLabel(state: .live, style: style, preview: true)
+                    .environment(\.colorScheme, scheme)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .background(Color.gray)
+                let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: hud).cgImage))
+                let y = bitmap.pixelsHigh / 2
+                // Sample the middle waveform bar and the gap just to its left in both layouts.
+                func brightness(fromRight offset: Int) throws -> CGFloat {
+                    let color = bitmap.colorAt(x: bitmap.pixelsWide - offset, y: y)
+                    return try XCTUnwrap(color?.usingColorSpace(.genericGray)).whiteComponent
+                }
+                let bar = try brightness(fromRight: 23)
+                let background = try brightness(fromRight: 34)
+                XCTAssertGreaterThan(scheme == .light ? background - bar : bar - background, 0.2,
+                                     "\(style.title) in \(scheme) mode")
+            }
+        }
+    }
+
+    func testSavedStyleSurvivesFallbackAndIsIndependentOfVisibilityAndMenuIcon() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(HUDStyle.load(from: defaults), .liquidGlass)
+        XCTAssertEqual(HUDStyle.load(from: defaults), HUDStyle.defaultStyle)
         defaults.set("unknown", forKey: "hudStyle")
-        XCTAssertEqual(HUDStyle.load(from: defaults), .liquidGlass)
+        XCTAssertEqual(HUDStyle.load(from: defaults), HUDStyle.defaultStyle)
         defaults.set(false, forKey: "showHUD")
         defaults.set("underline", forKey: "menuBarStyle")
         XCTAssertEqual(HUDStyle.allCases.map(\.title), ["Flat", "Frosted Glass", "Liquid Glass", "Compact Glass"])
         for style in HUDStyle.allCases {
             style.save(to: defaults)
-            XCTAssertEqual(HUDStyle.load(from: defaults), style)
+            XCTAssertEqual(HUDStyle.load(from: defaults), style.isAvailable ? style : .frostedGlass)
+            XCTAssertEqual(defaults.string(forKey: "hudStyle"), style.rawValue)
             XCTAssertEqual(style.size, style == .compactGlass ? CGSize(width: 80, height: 40) : CGSize(width: 150, height: 48))
             XCTAssertEqual(defaults.object(forKey: "showHUD") as? Bool, false)
             XCTAssertEqual(defaults.string(forKey: "menuBarStyle"), "underline")

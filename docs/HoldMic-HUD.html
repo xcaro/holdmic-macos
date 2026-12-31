@@ -111,6 +111,11 @@ button { justify-content: center; gap: 7px; font-weight: 540; white-space: nowra
 .compact .emblem { width: 23px; height: 23px; color: var(--accent); background: transparent; box-shadow: none }
 .compact .word { display: none }
 .compact .emblem svg { width: 23px; height: 23px }
+@media (prefers-color-scheme: light) {
+  .glass { background-color: #f6f7ffa8; color: #151a2c; text-shadow: none }
+  .compact { background-color: #f6f7ffc2 }
+  .compact .emblem, .glass .bars { color: var(--deep) }
+}
 .stage[data-focus] .style { display: none }
 .stage[data-focus] .style.active { display: flex; grid-area: 1/1/-1/-1; justify-content: flex-start }
 .stage[data-focus] .sample { top: 16px; --scale: 1 }
