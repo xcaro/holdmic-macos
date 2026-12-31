@@ -27,7 +27,7 @@ struct ControlsSettingsView: View {
                         .padding(.top, 8)
                         .padding(.bottom, 12)
 
-                    if model.machine.mode == .pushToTalk {
+                    if model.machine.mode.talksWhileHeld {
                         Divider()
                         SettingsRow {
                             Text("Release delay")
@@ -71,6 +71,9 @@ struct ControlsSettingsView: View {
 
     private var explanation: String {
         switch model.machine.mode {
+        case .hybrid:
+            let threshold = Int(TalkMachine.hybridHoldThreshold * 1000)
+            return "Hold to talk. Release to mute after the delay. Tap (under \(threshold) ms) to stay live. Tap again to mute immediately."
         case .pushToTalk: return "Hold to speak. Release to mute after the delay."
         case .pushToMute: return "Starts muted. Press and release once to go live, then hold to mute."
         case .toggle: return "Press once to go live. Press again to mute."
@@ -132,7 +135,14 @@ struct ControlsSettingsView: View {
             return "Enable HoldMic in System Settings → Privacy & Security → Input Monitoring. After a rebuild, remove the old entry, add the new app and reopen it."
         }
         if model.shortcut.canPoll && model.onlyWhenAlone {
-            return "Other keys cancel the hold and mute immediately. Push to Talk waits 100 ms. Toggle opens on release."
+            let hint = "Other keys cancel the hold and mute immediately."
+            let delay = Int(TalkMachine.soloPressDelay * 1000)
+            switch model.machine.mode {
+            case .hybrid: return "\(hint) The mic opens after \(delay) ms or on release for a shorter tap."
+            case .pushToTalk: return "\(hint) Hold for \(delay) ms to go live."
+            case .pushToMute: return hint
+            case .toggle: return "\(hint) Release Right Option to go live."
+            }
         }
         if model.shortcut == .function || Shortcut.functionKeys.contains(model.shortcut) {
             return "If a key controls a macOS feature, hold Fn to send the F key. Fn may also trigger the Globe key action."

@@ -5,6 +5,101 @@ import IOKit.hidsystem
 @testable import HoldMicMac
 
 final class TalkTests: XCTestCase {
+    func testModeOrderAndSavedNames() {
+        XCTAssertEqual(Mode.allCases.map(\.rawValue), ["Hybrid", "Push to Talk", "Push to Mute", "Toggle"])
+    }
+
+    func testHybridTapStaysLiveUntilNextTap() {
+        var machine = TalkMachine(mode: .hybrid)
+        XCTAssertEqual(machine.target, .muted)
+        machine.handle(.down, now: 0)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.up, now: 0.249, delay: 2)
+        XCTAssertNil(machine.pressedAt)
+        XCTAssertNil(machine.deadline)
+        machine.handle(.timer, now: 121)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.down, now: 122)
+        machine.handle(.up, now: 122.05, delay: 2)
+        XCTAssertEqual(machine.target, .muted)
+        XCTAssertNil(machine.deadline)
+    }
+
+    func testHybridHoldUsesReleaseDelayEvenWhenAlreadyLive() {
+        var machine = TalkMachine(mode: .hybrid)
+        machine.handle(.down, now: 0)
+        machine.handle(.down, now: 0.2)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.up, now: 0.25, delay: 0)
+        XCTAssertEqual(machine.target, .muted)
+        XCTAssertNil(machine.deadline)
+
+        machine.handle(.open, now: 1)
+        machine.handle(.down, now: 2)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.up, now: 3, delay: 2)
+        XCTAssertEqual(machine.deadline, 5)
+        machine.handle(.timer, now: 4.99)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.timer, now: 5)
+        XCTAssertEqual(machine.intent, .muted)
+        XCTAssertNil(machine.deadline)
+    }
+
+    func testHybridRepressCancelsPendingMuteAndInterruptionMutesImmediately() {
+        var machine = TalkMachine(mode: .hybrid)
+        machine.handle(.down, now: 0)
+        machine.handle(.up, now: 1, delay: 0.2)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.down, now: 1.1)
+        XCTAssertNil(machine.deadline)
+        machine.handle(.timer, now: 1.3)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.up, now: 1.5, delay: 0.2)
+        XCTAssertNotNil(machine.deadline)
+        machine.handle(.interrupted, now: 1.6)
+        XCTAssertEqual(machine.target, .muted)
+        XCTAssertNil(machine.deadline)
+    }
+
+    func testHybridSoloGuardPreservesTapAndMeasuresHoldFromKeyDown() {
+        var machine = TalkMachine(mode: .hybrid)
+        machine.handle(.soloDown, now: 0)
+        XCTAssertEqual(machine.target, .muted)
+        machine.handle(.up, now: 0.05)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.soloDown, now: 1)
+        machine.handle(.up, now: 1.05)
+        XCTAssertEqual(machine.target, .muted)
+
+        machine.handle(.soloDown, now: 2)
+        machine.handle(.timer, now: 2.09)
+        XCTAssertEqual(machine.target, .muted)
+        machine.handle(.timer, now: 2.11)
+        XCTAssertEqual(machine.target, .live)
+        machine.handle(.up, now: 2.25, delay: 0.25)
+        XCTAssertEqual(machine.target, .live)
+        XCTAssertEqual(machine.deadline, 2.5)
+        machine.handle(.timer, now: 2.5)
+        XCTAssertEqual(machine.target, .muted)
+
+        machine.handle(.soloDown, now: 3)
+        machine.handle(.timer, now: 3.11)
+        machine.handle(.up, now: 3.2)
+        XCTAssertEqual(machine.target, .live)
+    }
+
+    func testCancelledHybridPressCannotLatchOnRelease() {
+        for event in [TalkMachine.Event.interrupted, .mute, .configure(.hybrid)] {
+            var machine = TalkMachine(mode: .hybrid)
+            machine.handle(.down, now: 0)
+            machine.handle(event, now: 0.05)
+            machine.handle(.up, now: 0.1)
+            XCTAssertEqual(machine.target, .muted)
+            XCTAssertNil(machine.pressedAt)
+        }
+    }
+
     func testSoloPressGuardAndLateChordIgnoreReleaseDelay() {
         var machine = TalkMachine(mode: .pushToTalk)
         machine.handle(.soloDown, now: 0)

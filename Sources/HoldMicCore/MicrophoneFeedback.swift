@@ -13,7 +13,7 @@ public struct MicrophoneFeedback: Equatable {
             persistent = machine.mode == .pushToMute && machine.pressedAt != nil
         case .live:
             state = .live
-            persistent = machine.mode == .pushToTalk && (machine.pressedAt != nil || machine.deadline != nil)
+            persistent = machine.mode.talksWhileHeld && (machine.pressedAt != nil || machine.deadline != nil)
         case let status:
             state = status
             persistent = false

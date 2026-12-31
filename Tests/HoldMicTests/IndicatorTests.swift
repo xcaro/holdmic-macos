@@ -146,7 +146,13 @@ final class IndicatorTests: XCTestCase {
     }
 
     func testFeedbackFollowsConfirmedHardwareThroughReleaseDelay() {
-        var machine = TalkMachine(mode: .pushToTalk)
+        for mode in [Mode.hybrid, .pushToTalk] {
+            checkReleaseFeedback(mode: mode)
+        }
+    }
+
+    private func checkReleaseFeedback(mode: Mode) {
+        var machine = TalkMachine(mode: mode)
         func cue(_ target: Target, _ audio: AudioState) -> MicrophoneFeedback? {
             MicrophoneFeedback(machine: machine, confirmedTarget: target, audio: audio)
         }
@@ -195,8 +201,9 @@ final class IndicatorTests: XCTestCase {
                 XCTAssertEqual(hud(.muted)?.persistent, true)
             } else {
                 XCTAssertEqual(hud(.live)?.persistent, true)
+                XCTAssertEqual(hud(.live, alwaysShow: false)?.persistent, mode == .pushToTalk || mode == .hybrid)
             }
-            machine.handle(.up, now: 1, delay: 0.15)
+            machine.handle(.up, now: 0.05, delay: 0.15)
             XCTAssertEqual(hud(.live)?.persistent, true)
             XCTAssertEqual(hud(.live, alwaysShow: false)?.persistent, mode == .pushToTalk)
             XCTAssertEqual(hud(.muted)?.persistent, false)
