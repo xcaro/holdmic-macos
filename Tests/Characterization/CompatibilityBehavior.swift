@@ -3,6 +3,13 @@ import HoldMicCore
 import HoldMicMac
 
 func compatibilityBehavior() {
+    test("C09 explicit per-device targets still work without a separate selection") { f in
+        let engine = try f.engine()
+        let state = engine.reconcile(both, targets: ["a": .muted, "b": .blocked], restoring: [],
+                                     disabled: false, dualMuteUIDs: [], now: f.clock.now)
+        try check(state == .muted && engine.dualMutedUIDs == ["b"])
+        try check(f.io.levels["a"] == [mute: 1, gain: 0.75] && f.io.levels["b"] == [mute: 1, gain: 0])
+    }
     test("C01 defaults, settings types and round trip") { f in
         let m = try f.launch()
         try check(m.shortcut == .rightOption && m.onlyWhenAlone && m.machine.mode == .pushToTalk)
