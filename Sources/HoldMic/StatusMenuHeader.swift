@@ -7,6 +7,7 @@ struct StatusMenuHeader: View {
     let icon: MenuBarIcon
     let subtitle: String
     let shortcut: String?
+    let privacyStatus: MenuPrivacyStatus?
     let messages: [String]
 
     init(model: Model) {
@@ -16,17 +17,17 @@ struct StatusMenuHeader: View {
         subtitle = snapshot.mixedSummary ?? (model.enabled ? model.machine.mode.rawValue : snapshot.selectionSummary)
         let key = model.machine.pressedAt == nil ? model.shortcut.label : model.shortcutStatus
         shortcut = model.enabled ? key : nil
+        privacyStatus = model.menuPrivacyStatus
 
         var notices = [String]()
-        if model.privacyEnabled, let warning = model.watchdogStatus.warning { notices.append(warning) }
+        if privacyStatus != nil, let warning = model.watchdogStatus.warning { notices.append(warning) }
         if model.enabled, !snapshot.selection.disconnected(in: snapshot.inventory).isEmpty {
             notices.append("Microphone disconnected. HoldMic will retry when it reconnects.")
         }
         if model.recoveredPrivately && model.enabled && model.machine.target != .live {
-            let verified = !snapshot.selection.uids.isEmpty && snapshot.audio == .muted &&
-                snapshot.selection.uids.allSatisfy { snapshot.deviceStates[$0] == .muted }
-            notices.append(verified ? "Recovery complete. Selected microphones are muted."
-                                    : "Couldn’t confirm that all selected microphones are muted.")
+            notices.append(snapshot.allSelectedMicrophonesMuted
+                ? "Recovery complete. Selected microphones are muted."
+                : "Couldn’t confirm that all selected microphones are muted.")
         }
         if case .error(let reasons) = snapshot.audio {
             notices.append(contentsOf: reasons)
@@ -46,6 +47,40 @@ struct StatusMenuHeader: View {
         case .error: return .orange
         case .muted, .standby, .noDevice, .idle, .disabled: return .secondary
         }
+    }
+
+    private var modeAndShortcut: some View {
+        HStack(spacing: 7) {
+            Text(subtitle)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let shortcut {
+                Text(shortcut)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+                    .padding(.vertical, 2)
+                    .padding(.horizontal, 6)
+                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
+                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.quaternary) }
+            }
+        }
+    }
+
+    private func privacyLabel(_ status: MenuPrivacyStatus) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "lock.shield.fill")
+                .imageScale(.large)
+                .foregroundStyle(.blue)
+                .accessibilityHidden(true)
+            Text(status.rawValue)
+                .accessibilityLabel(status == .protected
+                    ? "Privacy Mode on, selected microphones protected" : "Privacy Mode on")
+        }
+        .font(.system(size: 11, weight: .medium))
+        .fixedSize()
     }
 
     var body: some View {
@@ -73,22 +108,20 @@ struct StatusMenuHeader: View {
                         .padding(.horizontal, 8)
                         .background(tint.opacity(0.13), in: Capsule())
                     }
-                    HStack(spacing: 7) {
-                        Text(subtitle)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        if let shortcut {
-                            Text(shortcut)
-                                .font(.system(size: 11, weight: .medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.9)
-                                .padding(.vertical, 2)
-                                .padding(.horizontal, 6)
-                                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
-                                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.quaternary) }
+                    if let privacyStatus {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 0) {
+                                modeAndShortcut
+                                Spacer(minLength: 8)
+                                privacyLabel(privacyStatus)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                modeAndShortcut
+                                privacyLabel(privacyStatus)
+                            }
                         }
+                    } else {
+                        modeAndShortcut
                     }
                 }
             }
