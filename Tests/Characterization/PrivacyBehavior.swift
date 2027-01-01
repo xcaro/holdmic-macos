@@ -118,6 +118,7 @@ func privacyBehavior() {
         try check(m.watchdogStatus == .unavailable && m.watchdogStatus.warning != nil && f.helper.launches.count == 4)
         m.send(.mute)
         f.flush()
+        try check(m.menuPrivacyStatus == .on)
         f.keys.send(.down)
         f.flush()
         try check(m.snapshot.audio == .live)
@@ -386,5 +387,30 @@ func privacyBehavior() {
         m.privacyEnabled = false
         f.flush()
         try check(!m.privacyEnabled && m.snapshot.audio == .live && m.machine.pressedAt != nil)
+    }
+    test("W18 menu shows Protected only for confirmed mute with crash protection") { f in
+        let m = try f.launch()
+        try check(m.menuPrivacyStatus == nil)
+        m.privacyEnabled = true
+        try check(m.menuPrivacyStatus == .on)
+        f.flush()
+        try check(m.indicator == .standby && m.menuPrivacyStatus == .protected)
+        m.send(.open)
+        try check(m.indicator == .standby && m.menuPrivacyStatus == .on)
+        f.flush()
+        try check(m.indicator == .live && m.menuPrivacyStatus == .on)
+        f.flush(both)
+        try check(m.snapshot.audio == .mixed && m.menuPrivacyStatus == .on)
+        m.send(.mute)
+        f.flush()
+        try check(m.menuPrivacyStatus == .protected)
+        f.flush(one)
+        try check(m.snapshot.audio == .muted && m.menuPrivacyStatus == .on)
+        m.send(.block)
+        f.flush(both)
+        try check(m.indicator == .blocked && m.menuPrivacyStatus == .protected)
+        m.send(.unblock)
+        m.privacyEnabled = false
+        try check(m.menuPrivacyStatus == nil)
     }
 }

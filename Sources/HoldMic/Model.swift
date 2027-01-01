@@ -14,6 +14,11 @@ struct MicrophoneRow: Identifiable {
 }
 
 extension Snapshot {
+    var allSelectedMicrophonesMuted: Bool {
+        audio == .muted && !selection.names.isEmpty &&
+            selection.names.keys.allSatisfy { deviceStates[$0] == .muted }
+    }
+
     var microphones: [MicrophoneRow] {
         var rows = inventory.devices.map { device in
             let detail: String?
@@ -52,6 +57,11 @@ extension Snapshot {
     }
 }
 
+enum MenuPrivacyStatus: String {
+    case on = "Privacy On"
+    case protected = "Protected"
+}
+
 /// SwiftUI adapter for the shared session and presentation preferences.
 final class Model: ObservableObject {
     private let session: SessionCoordinator
@@ -87,6 +97,14 @@ final class Model: ObservableObject {
     }
     var needsMuteBeforeLive: Bool { session.needsMuteBeforeLive }
     var watchdogStatus: WatchdogStatus { session.watchdogStatus }
+    var menuPrivacyStatus: MenuPrivacyStatus? {
+        guard privacyEnabled else { return nil }
+        // The icon can retain its previous state while a new request is pending.
+        guard watchdogStatus == .armed, presentation.feedback != nil,
+              [.muted, .standby, .blocked].contains(indicator),
+              snapshot.allSelectedMicrophonesMuted, snapshot.waiting.isEmpty else { return .on }
+        return .protected
+    }
     func retryWatchdog() { session.retryWatchdog() }
     var recoveredPrivately: Bool { session.privacyRecovered }
     var indicator: Indicator { session.indicator }

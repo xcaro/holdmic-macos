@@ -148,12 +148,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private func showRecovery() {
         guard model.recovering else { return }
-        let snapshot = model.snapshot
-        let confirmed = !snapshot.selection.uids.isEmpty && snapshot.audio == .muted &&
-            snapshot.selection.uids.allSatisfy { snapshot.deviceStates[$0] == .muted }
         let alert = NSAlert()
         alert.messageText = "HoldMic quit unexpectedly."
-        alert.informativeText = confirmed
+        alert.informativeText = model.snapshot.allSelectedMicrophonesMuted
             ? "Your selected microphones have been muted for your privacy."
             : "Couldn’t confirm that all selected microphones are muted. Check each microphone in the menu."
         alert.addButton(withTitle: "Continue Using HoldMic")
