@@ -5,6 +5,25 @@ import os
 
 @MainActor
 func concurrencyBehavior() {
+    test("Watchdog handshakes stay off main and reports preserve session order") { f in
+        try f.prepareSession()
+        let id = UUID()
+        var reports = [WatchdogStatus]()
+        var onMain = true
+        var disarmedOnMain = true
+        f.helper.onDisarm = { disarmedOnMain = Thread.isMainThread }
+        f.watchdog.observe { session, status in
+            onMain = onMain && Thread.isMainThread && session == (status == .off ? nil : id)
+            reports.append(status)
+        }
+        f.watchdog.protect(id)
+        f.watchdog.synchronize()
+        f.watchdog.disarm()
+        try check(f.helper.disarms == 1 && !disarmedOnMain)
+        f.flush()
+        try check(onMain && reports == [.starting, .armed, .off])
+    }
+
     test("Main timer expires a release without another key event") { f in
         f.defaults.set(["a": "A"], forKey: "controlledInputs")
         f.keys.canListen = false
