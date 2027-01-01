@@ -8,9 +8,10 @@ let space = CGColorSpace(name: CGColorSpace.sRGB)!
 let c = CGContext(
   data: nil, width: 2048, height: 2048, bitsPerComponent: 8, bytesPerRow: 0,
   space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-c.scaleBy(x: 2, y: 2)
-c.translateBy(x: 0, y: 1024)
-c.scaleBy(x: 1, y: -1)
+// Draw on a 128-point grid with the origin at the top left.
+let scale = CGFloat(c.width) / 128
+c.translateBy(x: 0, y: CGFloat(c.height))
+c.scaleBy(x: scale, y: -scale)
 func p(_ x: CGFloat, _ y: CGFloat) -> Point { Point(x: x, y: y) }
 func color(_ rgb: Int) -> CGColor {
   CGColor(
@@ -19,22 +20,37 @@ func color(_ rgb: Int) -> CGColor {
       CGFloat(rgb >> 16) / 255, CGFloat(rgb >> 8 & 255) / 255, CGFloat(rgb & 255) / 255, 1,
     ])!
 }
-func tile(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> CGPath {
+func tile() -> CGPath {
   let q = CGMutablePath()
-  let k: CGFloat = 0.67
-  q.move(to: p(x + r, y))
-  q.addLine(to: p(x + w - r, y))
-  q.addCurve(
-    to: p(x + w, y + r), control1: p(x + w - r + r * k, y), control2: p(x + w, y + r - r * k))
-  q.addLine(to: p(x + w, y + h - r))
-  q.addCurve(
-    to: p(x + w - r, y + h), control1: p(x + w, y + h - r + r * k),
-    control2: p(x + w - r + r * k, y + h))
-  q.addLine(to: p(x + r, y + h))
-  q.addCurve(
-    to: p(x, y + h - r), control1: p(x + r - r * k, y + h), control2: p(x, y + h - r + r * k))
-  q.addLine(to: p(x, y + r))
-  q.addCurve(to: p(x + r, y), control1: p(x, y + r - r * k), control2: p(x + r - r * k, y))
+  q.move(to: p(42, 12.5))
+  q.addLine(to: p(86, 12.5))
+  q.addCurve(to: p(115.5, 42), control1: p(105.8, 12.5), control2: p(115.5, 22.2))
+  q.addLine(to: p(115.5, 86))
+  q.addCurve(to: p(86, 115.5), control1: p(115.5, 105.8), control2: p(105.8, 115.5))
+  q.addLine(to: p(42, 115.5))
+  q.addCurve(to: p(12.5, 86), control1: p(22.2, 115.5), control2: p(12.5, 105.8))
+  q.addLine(to: p(12.5, 42))
+  q.addCurve(to: p(42, 12.5), control1: p(12.5, 22.2), control2: p(22.2, 12.5))
+  q.closeSubpath()
+  return q
+}
+func shield() -> CGPath {
+  // The notch between the two rounded tips forms the microphone stem.
+  let q = CGMutablePath()
+  q.move(to: p(60, 80.7))
+  q.addLine(to: p(60, 96.8))
+  q.addQuadCurve(to: p(55.4, 100.2), control: p(60, 102.6))
+  q.addCurve(to: p(29, 59), control1: p(39.4, 91.8), control2: p(29, 78.5))
+  q.addLine(to: p(29, 43.2))
+  q.addQuadCurve(to: p(34.5, 35.3), control: p(29, 37.3))
+  q.addLine(to: p(60.3, 25.9))
+  q.addQuadCurve(to: p(67.7, 25.9), control: p(64, 24.55))
+  q.addLine(to: p(93.5, 35.3))
+  q.addQuadCurve(to: p(99, 43.2), control: p(99, 37.3))
+  q.addLine(to: p(99, 59))
+  q.addCurve(to: p(72.6, 100.2), control1: p(99, 78.5), control2: p(88.6, 91.8))
+  q.addQuadCurve(to: p(68, 96.8), control: p(68, 102.6))
+  q.addLine(to: p(68, 80.7))
   q.closeSubpath()
   return q
 }
@@ -50,51 +66,29 @@ func fill(_ shape: CGPath, _ col: CGColor) {
   c.fillPath()
 }
 
-let indigo = color(0x433ef2)
-let mint = color(0x68f7d6)
+let navy = color(0x101e36)
 let white = color(0xffffff)
-fill(tile(100, 100, 824, 824, 238), indigo)
+fill(tile(), navy)
+fill(shield(), white)
 
-// Align the capsule to the pixel grid and simplify the waveform at small sizes.
-let style = CommandLine.arguments.last
-let small = style == "--small" || style == "--tiny"
-let center: Point
-let width: CGFloat
-let heights: [CGFloat]
-switch style {
-case "--tiny": // 16 px
-  center = p(512, 448)
-  width = 256
-  heights = []
-case "--small": // 32 px
-  center = p(512, 480)
-  width = 320
-  heights = [96, 224, 96]
-default:
-  center = p(512, 472)
-  width = 280
-  heights = [64, 140, 208, 120, 60]
-}
-
-// The capsule and cradle share the center of their lower arcs.
-let radius: CGFloat = small ? 240 : 224
-let stroke: CGFloat = small ? 96 : 72
 let bow = CGMutablePath()
-bow.move(to: p(center.x - radius, center.y - 32))
-bow.addArc(center: center, radius: radius, startAngle: .pi, endAngle: 0, clockwise: true)
-bow.addLine(to: p(center.x + radius, center.y - 32))
-fill(bow.copy(strokingWithWidth: stroke, lineCap: .round, lineJoin: .round, miterLimit: 10), mint)
-fill(pill(center.x - stroke / 2, center.y + radius - stroke / 2, stroke, stroke * 2), mint)
+bow.move(to: p(43, 58))
+bow.addArc(center: p(64, 59.7), radius: 21, startAngle: .pi, endAngle: 0, clockwise: true)
+bow.addLine(to: p(85, 58))
+fill(bow.copy(strokingWithWidth: 8, lineCap: .round, lineJoin: .round, miterLimit: 10), navy)
 
-let top: CGFloat = small ? 224 : 220
-let height = center.y + width / 2 - top
-fill(pill(center.x - width / 2, top, width, height), white)
-
-let barWidth: CGFloat = small ? 54 : 32
-let spacing: CGFloat = small ? 84 : 48
-for (index, h) in heights.enumerated() {
-  let x = center.x + CGFloat(index - heights.count / 2) * spacing
-  fill(pill(x - barWidth / 2, top + (height - h) / 2, barWidth, h), indigo)
+// Omit the waveform at 16 and 32 px. At 16 px, also leave a pixel
+// between the bottom of the capsule and the cradle.
+switch CommandLine.arguments.last {
+case "--tiny":
+  fill(pill(55, 38, 18, 26), navy)
+case "--small":
+  fill(pill(52.7, 38.5, 22.6, 32.5), navy)
+default:
+  fill(pill(51.75, 37.75, 24.5, 34), navy)
+  fill(pill(57.1, 50.5, 3, 8.5), white)
+  fill(pill(62.5, 46.75, 3, 16), white)
+  fill(pill(67.9, 50.5, 3, 8.5), white)
 }
 
 let out = URL(fileURLWithPath: ".build/icon-master.png")
