@@ -3,6 +3,19 @@ import Foundation
 @testable import HoldMicMac
 
 func privacyBehavior() {
+    test("D7 each successful watchdog arm resets the retry budget") { f in
+        f.defaults.set(true, forKey: "privacyEnabled")
+        let m = try f.launch()
+        for count in 2...6 {
+            f.helper.running = false
+            f.flush()
+            try check(m.watchdogStatus == .retrying && m.menuPrivacyStatus == .on)
+            f.clock.advance(0.5)
+            f.flush()
+            try check(f.helper.launches.count == count && m.watchdogStatus == .armed)
+            try check(m.menuPrivacyStatus == .protected)
+        }
+    }
     test("D6 Disabled still mutes a waiting input and only eligible inputs arm the helper") { f in
         f.defaults.set(true, forKey: "privacyEnabled")
         let m = try f.launch()
