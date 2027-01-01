@@ -30,14 +30,24 @@ public enum HUDStyle: String, CaseIterable {
         self == .compactGlass ? CGSize(width: 80, height: 40) : CGSize(width: 150, height: 48)
     }
 
-    public static func load(from defaults: UserDefaults) -> Self {
+    public func size(at scale: CGFloat, menuBar: Bool = false) -> CGSize {
+        let base: CGSize
+        if menuBar {
+            base = self == .compactGlass ? CGSize(width: 76, height: 72) : HUDLayout.menuBarSize
+        } else {
+            base = size
+        }
+        return CGSize(width: (base.width * scale).rounded(), height: (base.height * scale).rounded())
+    }
+
+    public static func load(from defaults: UserDefaults, menuBar: Bool = false) -> Self {
         // Keep a saved glass preference intact for a future macOS upgrade.
-        guard let value = defaults.string(forKey: "hudStyle"),
+        guard let value = defaults.string(forKey: menuBar ? "menuBarHUDStyle" : "hudStyle"),
               let style = Self(rawValue: value), style.isAvailable else { return defaultStyle }
         return style
     }
 
-    public func save(to defaults: UserDefaults) {
-        defaults.set(rawValue, forKey: "hudStyle")
+    public func save(to defaults: UserDefaults, menuBar: Bool = false) {
+        defaults.set(rawValue, forKey: menuBar ? "menuBarHUDStyle" : "hudStyle")
     }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import XCTest
+import HoldMicCore
 import HoldMicMac
 @testable import HoldMic
 
@@ -90,6 +91,199 @@ final class HUDTests: XCTestCase {
         let origin = HUDLayout().origin(for: CGSize(width: 150, height: 48), screen: screen,
                                         visible: visible, safeTop: 0)
         XCTAssertEqual(origin, CGPoint(x: -1035, y: -88))
+    }
+
+    func testMenuBarPositionPersistsWithGridFallback() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertFalse(HUDLayout.load(from: defaults).followsMenuBarIcon)
+
+        var layout = HUDLayout(vertical: .bottom, horizontal: .right)
+        layout.scale = 1.25
+        layout.followsMenuBarIcon = true
+        layout.save(to: defaults)
+        XCTAssertEqual(HUDLayout.load(from: defaults), layout)
+
+        layout.followsMenuBarIcon = false
+        layout.save(to: defaults)
+        XCTAssertEqual(HUDLayout.load(from: defaults), layout)
+    }
+
+    func testIndependentStylesAndSharedSizeSurviveRelaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        HUDStyle.flat.save(to: defaults)
+        for style in HUDStyle.allCases {
+            style.save(to: defaults, menuBar: true)
+            XCTAssertEqual(HUDStyle.load(from: defaults), .flat)
+            XCTAssertEqual(HUDStyle.load(from: defaults, menuBar: true), style.isAvailable ? style : .defaultStyle)
+            XCTAssertEqual(defaults.string(forKey: "menuBarHUDStyle"), style.rawValue)
+        }
+        for saved in [0.0, -1, 1.6] {
+            defaults.set(saved, forKey: "hudScale")
+            XCTAssertEqual(HUDLayout.load(from: defaults).scale, 1)
+        }
+        for scale in [HUDLayout.scaleRange.lowerBound, 1, HUDLayout.scaleRange.upperBound] {
+            var layout = HUDLayout()
+            layout.scale = scale
+            layout.save(to: defaults)
+            XCTAssertEqual(HUDLayout.load(from: defaults).scale, scale)
+        }
+    }
+
+    @MainActor
+    func testAllHUDStylesFitTheScaledPanelAndPointAtTheMenuBar() throws {
+        let screen = CGRect(x: -1440, y: -900, width: 1440, height: 900)
+        let visible = CGRect(x: -1440, y: -840, width: 1440, height: 816)
+        let icon = CGRect(x: -202, y: -24, width: 24, height: 24)
+        var layout = HUDLayout()
+        layout.followsMenuBarIcon = true
+        for style in HUDStyle.allCases {
+            for scale in [HUDLayout.scaleRange.lowerBound, 1, HUDLayout.scaleRange.upperBound] {
+                layout.scale = scale
+                let position = try XCTUnwrap(layout.menuBarPlacement(icon: icon, screen: screen,
+                    visible: visible, safeTop: 32, style: style))
+                let bubble = MenuBarHUD(state: .live, pointerX: position.pointerX, style: style, scale: scale, preview: true)
+                XCTAssertEqual(NSHostingView(rootView: bubble).fittingSize, position.frame.size)
+                XCTAssertEqual(position.frame.minX + position.pointerX, icon.midX)
+                XCTAssertEqual(position.frame.maxY, -32 - HUDLayout.menuBarGap)
+                XCTAssertTrue(visible.contains(position.frame))
+                XCTAssertLessThanOrEqual(position.frame.height + HUDLayout.menuBarGap + 28, MenuBarPreview.hudPreviewHeight)
+                let grid = HUDLabel(state: .live, style: style, preview: true, scale: scale)
+                XCTAssertEqual(NSHostingView(rootView: grid).fittingSize, style.size(at: scale))
+                XCTAssertEqual(style.size(at: scale).width, (style.size.width * scale).rounded())
+            }
+        }
+        XCTAssertLessThan(HUDStyle.compactGlass.size(at: 1, menuBar: true).width,
+                          HUDStyle.liquidGlass.size(at: 1, menuBar: true).width)
+    }
+
+    @MainActor
+    func testMenuBarHUDKeepsPointerAndDistinguishesLiveFromMuted() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for state in [Indicator.live, .muted] {
+                // Use the preview material because ImageRenderer substitutes a
+                // placeholder for the behind-window NSVisualEffectView.
+                let hud = MenuBarHUD(state: state, pointerX: 36, icon: MenuBarIcon(style: .badge), preview: true)
+                    .environment(\.colorScheme, scheme)
+                let host = NSHostingView(rootView: hud)
+                XCTAssertEqual(host.fittingSize, HUDLayout.menuBarSize)
+                let image = try XCTUnwrap(ImageRenderer(content: host.rootView).cgImage)
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                func pixel(_ x: Int, _ y: Int) throws -> NSColor {
+                    try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                }
+                XCTAssertGreaterThan(try pixel(36, 4).alphaComponent, 0.8)
+                XCTAssertLessThan(try pixel(56, 4).alphaComponent, 0.5)
+                let redBounds = redPixels(in: bitmap)
+                XCTAssertEqual(!redBounds.isEmpty, state == .live)
+                if state == .live {
+                    XCTAssertGreaterThan(redBounds.minX, CGFloat(bitmap.pixelsWide) / 2)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testHUDsRenderTheSelectedIconStyle() throws {
+        func render(_ hud: some View) throws -> NSBitmapImageRep {
+            let host = NSHostingView(rootView: hud.environment(\.colorScheme, .dark))
+            return NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: host.rootView).cgImage))
+        }
+
+        let underline = MenuBarIcon(style: .underline)
+        let badge = MenuBarIcon(style: .badge)
+        let underlineHUD = try render(MenuBarHUD(state: .live, icon: underline, preview: true))
+        let badgeHUD = try render(MenuBarHUD(state: .live, icon: badge, preview: true))
+        let dash = redPixels(in: underlineHUD)
+        let disc = redPixels(in: badgeHUD)
+        XCTAssertFalse(dash.isEmpty)
+        XCTAssertGreaterThan(dash.width, 2 * dash.height)
+        XCTAssertGreaterThan(disc.height, dash.height)
+        XCTAssertEqual(dash.midX, CGFloat(underlineHUD.pixelsWide) / 2, accuracy: 2)
+
+        let gridDash = try render(HUDLabel(state: .live, style: .flat, icon: underline, preview: true))
+        let gridDisc = try render(HUDLabel(state: .live, style: .flat, icon: badge, preview: true))
+        XCTAssertNotEqual(gridDash.tiffRepresentation, gridDisc.tiffRepresentation)
+    }
+
+    @MainActor
+    func testLiveMicRetainsTheErrorWarningForAnotherInput() throws {
+        let hud = HUDLabel(state: .live, style: .flat, icon: MenuBarIcon(style: .badge),
+                           feedback: .error, preview: true)
+        XCTAssertEqual(hud.statusTitle, "Live · Error")
+        let host = NSHostingView(rootView: hud)
+        XCTAssertEqual(host.fittingSize, HUDStyle.flat.size)
+        let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: host.rootView).cgImage))
+        XCTAssertFalse(redPixels(in: bitmap).isEmpty)
+    }
+
+    @MainActor
+    func testBothHUDLayoutsFollowTheMenuBarBlinkFrame() throws {
+        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        let frame = MenuBarFrame()
+        let icon = MenuBarIcon(style: .underline, symbol: .waveform, motion: .blink, frame: frame)
+        func showsRed(_ view: some View) throws -> Bool {
+            let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark))
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            return !redPixels(in: bitmap).isEmpty
+        }
+        for (phase, bright) in [(0.0, true), (MenuBarMotion.blinkOnFraction, false)] {
+            frame.phase = phase
+            XCTAssertEqual(try showsRed(MenuBarIconView(state: .live, icon: icon)), bright)
+            XCTAssertEqual(try showsRed(MenuBarHUD(state: .live, icon: icon, preview: true)), bright)
+            XCTAssertEqual(try showsRed(HUDLabel(state: .live, style: .flat, icon: icon, preview: true)), bright)
+        }
+    }
+
+    private func redPixels(in bitmap: NSBitmapImageRep) -> CGRect {
+        var bounds = CGRect.null
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      color.alphaComponent > 0.8, color.redComponent - color.greenComponent > 0.3 else { continue }
+                bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        return bounds
+    }
+
+    func testMenuBarPlacementCentersBelowIconAndRespectsVisibleEdges() throws {
+        var layout = HUDLayout()
+        layout.followsMenuBarIcon = true
+        let screen = CGRect(x: -1920, y: -1080, width: 1920, height: 1080)
+        let visible = CGRect(x: -1848, y: -1080, width: 1848, height: 1056)
+        let icon = CGRect(x: -312, y: -24, width: 24, height: 24)
+
+        let centered = try XCTUnwrap(layout.menuBarPlacement(icon: icon, screen: screen, visible: visible, safeTop: 32))
+        XCTAssertEqual(centered.frame, CGRect(x: -356, y: -150, width: 112, height: 107))
+        XCTAssertEqual(centered.pointerX, 56)
+
+        let leftIcon = icon.offsetBy(dx: -1500, dy: 0)
+        let left = try XCTUnwrap(layout.menuBarPlacement(icon: leftIcon, screen: screen, visible: visible, safeTop: 0))
+        XCTAssertEqual(left.frame, CGRect(x: -1832, y: -142, width: 112, height: 107))
+        XCTAssertEqual(left.frame.minX + left.pointerX, leftIcon.midX)
+
+        let right = try XCTUnwrap(layout.menuBarPlacement(icon: icon.offsetBy(dx: 288, dy: -8),
+                                                          screen: screen, visible: visible, safeTop: 0))
+        XCTAssertEqual(right.frame, CGRect(x: -128, y: -150, width: 112, height: 107))
+        XCTAssertEqual(right.pointerX, 96)
+    }
+
+    func testMenuBarPlacementRequiresEnabledPositionAndVisibleIcon() {
+        var layout = HUDLayout()
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let visible = CGRect(x: 0, y: 0, width: 1512, height: 958)
+        let icon = CGRect(x: 1300, y: 958, width: 24, height: 24)
+
+        XCTAssertNil(layout.menuBarPlacement(icon: icon, screen: screen, visible: visible, safeTop: 0))
+        layout.followsMenuBarIcon = true
+        XCTAssertNil(layout.menuBarPlacement(icon: .zero, screen: screen, visible: visible, safeTop: 0))
+        XCTAssertNil(layout.menuBarPlacement(icon: icon.offsetBy(dx: 300, dy: 0),
+                                             screen: screen, visible: visible, safeTop: 0))
     }
 
     func testAllSixPositionsRespectScreenEdgesAndPersistIndependentlyOfStyle() throws {

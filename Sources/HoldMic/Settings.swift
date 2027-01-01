@@ -103,7 +103,6 @@ struct SettingsWindowSizing: ViewModifier {
 private struct SettingsView: View {
     @ObservedObject var model: Model
     let selection: SettingsSelection
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         SettingsLayout(tab: selection.tab, maxHeight: selection.maxContentHeight) {
@@ -133,7 +132,8 @@ private struct SettingsView: View {
                 selection.tab = .microphones
             } label: {
                 HStack(spacing: 8) {
-                    Image(nsImage: model.indicator.statusImage(style: model.menuBarStyle, dark: scheme == .dark))
+                    MenuBarIconView(state: model.indicator,
+                                    icon: MenuBarIcon(style: model.menuBarStyle, symbol: model.menuBarSymbol))
                         .accessibilityHidden(true)
                     Text(model.indicator.rawValue)
                         .fontWeight(.semibold)

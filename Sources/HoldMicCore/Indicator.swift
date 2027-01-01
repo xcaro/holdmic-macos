@@ -15,9 +15,9 @@ public enum Indicator: String, CaseIterable {
         case .standby: return "hand.raised.fill"
         case .muted: return "mic.slash.fill"
         case .blocked: return "lock.fill"
-        case .disabled: return "power"
-        case .error: return "exclamationmark.triangle.fill"
-        case .noDevice: return "questionmark.diamond"
+        case .disabled: return "pause.circle"
+        case .error: return "exclamationmark.circle.fill"
+        case .noDevice: return "questionmark.circle"
         }
     }
 

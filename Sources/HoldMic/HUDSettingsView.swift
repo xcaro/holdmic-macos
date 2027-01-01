@@ -18,14 +18,22 @@ struct HUDSettingsView: View {
     }
 
     var body: some View {
+        let icon = MenuBarIcon(style: model.menuBarStyle, symbol: model.menuBarSymbol, motion: model.menuBarMotion)
+        let menuBar = model.hudLayout.followsMenuBarIcon
         VStack(alignment: .leading, spacing: 10) {
             if model.showHUD {
-                SettingsPreview(sample: $sample) {
-                    HUDLabel(state: sample, style: model.hudStyle, preview: true)
-                        .padding(13)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: previewAlignment)
-                        .environment(\.layoutDirection, .leftToRight)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.hudLayout)
+                SettingsPreview(sample: $sample, height: menuBar ? MenuBarPreview.hudPreviewHeight : 119) {
+                    if menuBar {
+                        MenuBarPreview(state: sample, icon: icon, hudStyle: model.menuBarHUDStyle,
+                                       hudScale: model.hudLayout.scale)
+                    } else {
+                        HUDLabel(state: sample, style: model.hudStyle, icon: icon, preview: true,
+                                 scale: model.hudLayout.scale)
+                            .padding(13)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: previewAlignment)
+                            .environment(\.layoutDirection, .leftToRight)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: previewAlignment)
+                    }
                 }
             }
             SettingsGroup {
@@ -35,10 +43,22 @@ struct HUDSettingsView: View {
                     SettingsSwitch("Always show while live", isOn: $model.alwaysShowHUDWhileLive)
                     Divider()
                     SettingsRow {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Position")
+                            Text(model.hudLayout.positionName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityHidden(true)
+                        Spacer()
+                        HUDPositionPicker(layout: $model.hudLayout)
+                    }
+                    Divider()
+                    SettingsRow {
                         Text("Style")
                             .accessibilityHidden(true)
                         Spacer()
-                        Picker("HUD style", selection: $model.hudStyle) {
+                        Picker("HUD style", selection: menuBar ? $model.menuBarHUDStyle : $model.hudStyle) {
                             ForEach(HUDStyle.allCases, id: \.self) { style in
                                 Text(style.isAvailable ? style.title : "\(style.title) (macOS 26+)")
                                     .tag(style)
@@ -51,15 +71,23 @@ struct HUDSettingsView: View {
                     }
                     Divider()
                     SettingsRow {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Position")
-                            Text(model.hudLayout.positionName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        let value = Double(model.hudLayout.scale).formatted(.percent.precision(.fractionLength(0)))
+                        Text("Size")
+                            .accessibilityHidden(true)
+                        Slider(value: $model.hudLayout.scale, in: HUDLayout.scaleRange, step: 0.05)
+                            .accessibilityLabel("HUD size")
+                            .accessibilityValue(value)
+                        Text(value)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(width: 48, alignment: .trailing)
+                            .accessibilityHidden(true)
+                        Button("Reset HUD size", systemImage: "arrow.counterclockwise") {
+                            model.hudLayout.scale = 1
                         }
-                        .accessibilityHidden(true)
-                        Spacer()
-                        HUDPositionPicker(layout: $model.hudLayout)
+                        .labelStyle(.iconOnly)
+                        .disabled(model.hudLayout.scale == 1)
+                        .help("Reset HUD size to 100%")
                     }
                 }
             }

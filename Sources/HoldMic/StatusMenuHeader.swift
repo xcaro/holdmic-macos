@@ -4,16 +4,15 @@ import HoldMicMac
 
 struct StatusMenuHeader: View {
     let indicator: Indicator
-    let style: MenuBarStyle
+    let icon: MenuBarIcon
     let subtitle: String
     let shortcut: String?
     let messages: [String]
-    @Environment(\.colorScheme) private var scheme
 
     init(model: Model) {
         let snapshot = model.snapshot
         indicator = model.indicator
-        style = model.menuBarStyle
+        icon = MenuBarIcon(style: model.menuBarStyle, symbol: model.menuBarSymbol)
         subtitle = snapshot.mixedSummary ?? (model.enabled ? model.machine.mode.rawValue : snapshot.selectionSummary)
         let key = model.machine.pressedAt == nil ? model.shortcut.label : model.shortcutStatus
         shortcut = model.enabled ? key : nil
@@ -42,10 +41,10 @@ struct StatusMenuHeader: View {
 
     private var tint: Color {
         switch indicator {
-        case .live: return .green
-        case .muted, .standby: return .red
-        case .blocked, .error, .noDevice: return .orange
-        case .idle, .disabled: return .secondary
+        case .live: return .red
+        case .blocked: return .yellow
+        case .error: return .orange
+        case .muted, .standby, .noDevice, .idle, .disabled: return .secondary
         }
     }
 
@@ -63,10 +62,7 @@ struct StatusMenuHeader: View {
                             .fixedSize()
                         Spacer(minLength: 0)
                         HStack(spacing: 4) {
-                            Image(nsImage: indicator.statusImage(style: style, dark: scheme == .dark))
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: style.size.width * 0.75, height: 15)
+                            MenuBarIconView(state: indicator, icon: icon, scale: 0.75)
                                 .accessibilityHidden(true)
                             Text(indicator.rawValue)
                                 .font(.system(size: 11, weight: .semibold))
