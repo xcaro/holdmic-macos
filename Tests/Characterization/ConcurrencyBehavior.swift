@@ -5,6 +5,92 @@ import os
 
 @MainActor
 func concurrencyBehavior() {
+    test("Audio startup returns the journal error before observing or writing devices") { f in
+        let broken = Data("{invalid".utf8)
+        try broken.write(to: f.file)
+        f.defaults.set(["a": "A"], forKey: "controlledInputs")
+        do {
+            try f.prepareSession()
+            throw Failure("Audio session accepted an invalid journal")
+        } catch JournalError.load {}
+        try check(f.io.writes.isEmpty && f.observer.watched.isEmpty)
+        try check(try Data(contentsOf: f.file) == broken)
+    }
+
+    test("Inventory changes posted during registration trigger an audio audit") { f in
+        f.defaults.set(["a": "A"], forKey: "controlledInputs")
+        let audio = try AudioSession(folder: f.folder, defaults: f.defaults, hardware: f.io, observe: { _, changed in
+            f.observer.onWatch = { [weak observer = f.observer, io = f.io] in
+                observer?.onWatch = nil
+                io.inputs = empty
+                changed()
+                changed()
+            }
+            return f.observer
+        }, automatic: false)
+        defer { audio.stop(reason: .unexpected) }
+        var states = [AudioState]()
+        audio.start(target: .muted) { snapshot in
+            states.append(snapshot.audio)
+            if states.count == 2 { CFRunLoopStop(CFRunLoopGetMain()) }
+        }
+        let timeout = Date(timeIntervalSinceNow: 2)
+        while states.count < 2 && Date() < timeout {
+            _ = RunLoop.main.run(mode: .default, before: timeout)
+        }
+        try check(states == [.muted, .noDevice])
+    }
+
+    test("The first audio command observes inventory even before snapshot delivery starts") { f in
+        f.defaults.set(["a": "A"], forKey: "controlledInputs")
+        try f.prepareSession()
+        f.audio.set(.muted)
+        f.audio.synchronize()
+        try check(f.observer.watched == ["a"] && f.io.levels["a"]?[mute] == 1)
+    }
+
+    test("Deselect and stop wait for the audio queue without running HAL on main") { f in
+        let model = try f.launch()
+        let scans = OSAllocatedUnfairLock(initialState: [Bool]())
+        f.io.beforeInventory = { scans.withLock { $0.append(Thread.isMainThread) } }
+        var preparation = [Bool]()
+        model.confirmDeselect = {
+            preparation = scans.withLock { $0 }
+            return false
+        }
+        model.setControlled(model.snapshot.microphones[0], false)
+        f.flush()
+        scans.withLock { $0 = [] }
+        model.terminationReason = .userQuit
+        model.stop()
+        try check(!preparation.isEmpty && !preparation.contains(true))
+        try check(scans.withLock { !$0.isEmpty && !$0.contains(true) } && f.io.levels["a"]?[mute] == 0)
+    }
+
+    test("Audio delivers ordered snapshots and the Privacy warning on main") { f in
+        f.defaults.set(["a": "A"], forKey: "controlledInputs")
+        try f.prepareSession()
+        var snapshots = [Snapshot]()
+        var events = [String]()
+        var onMain = true
+        f.audio.start(target: .muted) { snapshot in
+            onMain = onMain && Thread.isMainThread
+            snapshots.append(snapshot)
+            events.append("snapshot \(snapshot.requestID)")
+        }
+        f.flush()
+        guard let first = snapshots.first else { throw Failure("Missing initial snapshot") }
+        f.audio.set(.live, connections: first.connections, requestID: 1)
+        f.audio.enablePrivacy(requestID: 2) { devices in
+            onMain = onMain && Thread.isMainThread
+            events.append("warning " + devices.map(\.uid).joined())
+        }
+        f.audio.set(.muted, requestID: 3)
+        f.flush()
+        try check(onMain && events == ["snapshot 0", "snapshot 1", "snapshot 2", "warning a", "snapshot 3"])
+        try check(snapshots.map(\.audio) == [.muted, .live, .live, .muted])
+    }
+
     test("Watchdog handshakes stay off main and reports preserve session order") { f in
         try f.prepareSession()
         let id = UUID()

@@ -4,14 +4,36 @@ import os
 /// Only the serial queue may borrow the worker's private, non-Sendable state.
 /// Commands and results can cross queues. The state itself never does.
 final class SerialWorker<State>: Sendable {
-    let queue: DispatchQueue
-    private let storage: OSAllocatedUnfairLock<State>
+    private enum Storage {
+        case loading((SerialWorker) throws -> State)
+        case ready(State)
+    }
 
-    init(label: String, qos: DispatchQoS = .unspecified, makeState: () -> State) {
+    let queue: DispatchQueue
+    private let storage: OSAllocatedUnfairLock<Storage>
+
+    private init(label: String, qos: DispatchQoS, initial: Storage) {
         queue = DispatchQueue(label: label, qos: qos)
-        // Build a fresh owner here, before publishing this worker. Swift 5.9's
-        // initialState: requires Sendable even for exclusively owned resources.
-        storage = OSAllocatedUnfairLock(uncheckedState: makeState())
+        // A fresh, privately owned state or factory may contain non-Sendable
+        // dependencies. All subsequent access uses checked withLock on queue.
+        storage = OSAllocatedUnfairLock(uncheckedState: initial)
+    }
+
+    convenience init(label: String, makeState: () -> State) {
+        self.init(label: label, qos: .unspecified, initial: .ready(makeState()))
+    }
+
+    // Finish reading or migrating the journal on the queue before returning.
+    convenience init(label: String, qos: DispatchQoS, load: @escaping (SerialWorker) throws -> State) throws {
+        self.init(label: label, qos: qos, initial: .loading(load))
+        try enqueueAndWait { [self] in
+            Result {
+                try storage.withLock { state in
+                    guard case .loading(let build) = state else { preconditionFailure("Already loaded") }
+                    state = .ready(try build(self))
+                }
+            }
+        }.get()
     }
 
     func async(_ command: @escaping @Sendable (State) -> Void) {
@@ -20,16 +42,23 @@ final class SerialWorker<State>: Sendable {
 
     func perform<Value: Sendable>(_ command: @Sendable (State) -> Value) -> Value {
         dispatchPrecondition(condition: .onQueue(queue))
-        return storage.withLock { command($0) }
+        return storage.withLock { state in
+            guard case .ready(let value) = state else { preconditionFailure("Worker is loading") }
+            return command(value)
+        }
     }
 
     // DispatchQueue.sync may run on the caller. Enqueue first so the caller
     // can wait for a handoff without doing HAL or pipe I/O on the main thread.
     func wait<Value: Sendable>(_ command: @escaping @Sendable (State) -> Value) -> Value {
         dispatchPrecondition(condition: .notOnQueue(queue))
+        return enqueueAndWait { [self] in perform(command) }
+    }
+
+    private func enqueueAndWait<Value: Sendable>(_ command: @escaping @Sendable () -> Value) -> Value {
         let result = OSAllocatedUnfairLock<Value?>(initialState: nil)
-        let work = DispatchWorkItem { @Sendable [self] in
-            let value = perform(command)
+        let work = DispatchWorkItem { @Sendable in
+            let value = command()
             result.withLock { $0 = value }
         }
         queue.async(execute: work)

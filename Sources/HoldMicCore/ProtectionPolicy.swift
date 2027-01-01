@@ -1,4 +1,4 @@
-public enum TerminationReason: String, Codable {
+public enum TerminationReason: String, Codable, Sendable {
     case userQuit, userDisable, logout, shutdown, restart, updating, unexpected
 
     public var explicitRestore: Bool { self == .userQuit || self == .userDisable }

@@ -22,5 +22,9 @@ extension FakeControlIO: AudioHardware {
 
 final class FakeInventory: InventoryObserver {
     var watched: Set<String> = []
-    func watch(_ inventory: Inventory, selectedUIDs: Set<String>) { watched = selectedUIDs }
+    var onWatch: (() -> Void)?
+    func watch(_ inventory: Inventory, selectedUIDs: Set<String>) {
+        watched = selectedUIDs
+        onWatch?()
+    }
 }
