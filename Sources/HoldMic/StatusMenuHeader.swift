@@ -32,6 +32,7 @@ struct StatusMenuHeader: View {
         if case .error(let reasons) = snapshot.audio {
             notices.append(contentsOf: reasons)
         }
+        notices += snapshot.recoveryWarnings
         notices += snapshot.restoreIssues.map { "Restore pending · \($0)" }
         if model.enabled, let issue = model.shortcutIssue { notices.append(issue) }
         if snapshot.pendingRestores > 0 {

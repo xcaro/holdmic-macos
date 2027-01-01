@@ -16,6 +16,7 @@ public final class Silencer {
     // Presentation hint only. The audio result remains an error until verified.
     public private(set) var awaitingReadback = false
     public var dualMutedUIDs: Set<String> { controller.dualMutedUIDs }
+    public var recoveryWarnings: [String] { controller.recoveryWarnings.values.sorted() }
     public var pendingUIDs: Set<String> { Set(log.entries.keys) }
     public private(set) var restoreIssues: [String] = []
 

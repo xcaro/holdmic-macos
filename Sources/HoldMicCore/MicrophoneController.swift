@@ -6,6 +6,7 @@ final class MicrophoneController {
     private let log: RecoveryStore
     private var lastWrite: [String: TimeInterval] = [:]
     private(set) var dualMutedUIDs: Set<String> = []
+    private(set) var recoveryWarnings: [String: String] = [:]
 
     init(io: ControlIO, log: RecoveryStore) {
         self.io = io
@@ -57,14 +58,27 @@ final class MicrophoneController {
     }
 
     private func capture(_ device: InputDevice, _ before: Reading, plan: [Control]) throws {
-        // Some hardware couples gain and mute. Snapshot both before any write.
-        var saved = log.entries[device.uid] ?? []
-        for key in before.writable where !saved.contains(where: { $0.control == key }) {
-            guard let original = before.values[key] else { throw ControlFailure("Missing original value") }
-            saved.append(Original(control: key, value: original, used: false))
+        // Mute and gain may be coupled. Only the first reading predates our writes.
+        var saved: [Original]
+        if let existing = log.entries[device.uid] {
+            saved = existing
+        } else {
+            recoveryWarnings[device.uid] = nil
+            saved = try before.writable.map { key in
+                guard let value = before.values[key] else { throw ControlFailure("Missing original value") }
+                return Original(control: key, value: value, used: false)
+            }
         }
+        warnIfMissingOriginals(device, before, saved)
         for i in saved.indices where plan.contains(saved[i].control) { saved[i].used = true }
         try log.save(saved, device: device)
+    }
+
+    private func warnIfMissingOriginals(_ device: InputDevice, _ reading: Reading, _ saved: [Original]) {
+        let missing = reading.writable.union(reading.failures.map(\.control)).subtracting(saved.map(\.control))
+        guard !missing.isEmpty else { return }
+        let setting = missing.contains { $0.kind == .volume } ? "gain" : "mute setting"
+        recoveryWarnings[device.uid] = "\(device.name) — Original \(setting) unavailable. HoldMic can’t restore it."
     }
 
     private func open(_ device: InputDevice, _ before: Reading, now: TimeInterval) throws {
@@ -103,7 +117,7 @@ final class MicrophoneController {
             plans.insert(working, at: 0)
         }
         guard !plans.isEmpty else {
-            throw ControlFailure(before.failures.first ?? "No writable mute or volume covering all channels")
+            throw ControlFailure(before.failures.first?.reason ?? "No writable mute or volume covering all channels")
         }
         var reason = useBoth ? "Dual mute unconfirmed" : "Mute unconfirmed"
         for plan in plans {
@@ -171,6 +185,7 @@ final class MicrophoneController {
         let before = Reading(device, io: io)
         let uid = device.uid
         guard let saved = log.entries[uid] else { return }
+        warnIfMissingOriginals(device, before, saved)
         try applyOriginals(device, before, live: false, now: now, force: force)
         let after = Reading(device, io: io)
         guard saved.allSatisfy({ after.values[$0.control] == $0.value }) else {
