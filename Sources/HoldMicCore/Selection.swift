@@ -1,5 +1,5 @@
 // Keep names for disconnected inputs, but only match devices by their stable UID.
-public struct Selection: Equatable {
+public struct Selection: Equatable, Sendable {
     public private(set) var names: [String: String]
 
     public init(names: [String: String] = [:]) {

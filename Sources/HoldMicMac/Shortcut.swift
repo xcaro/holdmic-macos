@@ -4,7 +4,7 @@ import IOKit.hidsystem
 import Foundation
 import HoldMicCore
 
-public struct Shortcut: Codable, Equatable {
+public struct Shortcut: Codable, Equatable, Sendable {
     public let code: CGKeyCode
     public let modifiers: UInt64
     public let label: String

@@ -1,4 +1,4 @@
-public struct InputDevice: Equatable, Identifiable {
+public struct InputDevice: Equatable, Identifiable, Sendable {
     public var id: String { uid }
     public let object: UInt32
     public let uid: String
@@ -20,7 +20,7 @@ public struct InputDevice: Equatable, Identifiable {
     }
 }
 
-public struct Inventory: Equatable {
+public struct Inventory: Equatable, Sendable {
     public let devices: [InputDevice]
     public let issues: [String]
 

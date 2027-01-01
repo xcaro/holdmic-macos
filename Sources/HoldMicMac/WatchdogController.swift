@@ -1,6 +1,6 @@
 import Foundation
 
-public enum WatchdogStatus: Equatable {
+public enum WatchdogStatus: Equatable, Sendable {
     case off, starting, armed, retrying, unavailable
 
     public var warning: String? {

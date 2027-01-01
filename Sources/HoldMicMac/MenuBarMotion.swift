@@ -1,7 +1,7 @@
 import Foundation
 import HoldMicCore
 
-public enum MenuBarMotion: String, CaseIterable {
+public enum MenuBarMotion: String, CaseIterable, Sendable {
     case steady, blink
 
     public static let defaultMotion = Self.blink
