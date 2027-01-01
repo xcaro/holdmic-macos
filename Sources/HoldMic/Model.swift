@@ -165,7 +165,7 @@ final class Model: ObservableObject {
         }
     }
     var hudFeedback: MicrophoneFeedback? {
-        if showHUD && alwaysShowHUD {
+        if showHUD && (alwaysShowHUD || (alwaysShowHUDWhileLive && snapshot.hasLiveInput)) {
             return MicrophoneFeedback(persistentHUD: presentation.hudFeedback?.state ?? indicator)
         }
         return presentation.hudFeedback?.forHUD(enabled: showHUD, alwaysShowWhileLive: alwaysShowHUDWhileLive)
