@@ -2,6 +2,33 @@ import Foundation
 @testable import HoldMicCore
 
 func recoveryBehavior() {
+    test("R05 helper writes only mute and zero gain for owned UIDs, never on corrupt data") { f in
+        let store = try RecoveryLog(url: f.file)
+        try store.update {
+            $0.lifecycle = .active
+            $0.enabled = true
+            $0.blocked = true
+            $0.privacyEnabled = true
+            $0.selectedUIDs = ["a"]
+        }
+        func protect() throws {
+            try WatchdogService.emergencyMute(store, io: f.io, inventory: { both },
+                deadline: f.clock.now + 1, clock: f.clock.read, wait: f.clock.advance)
+        }
+        try protect()
+        try check(f.io.writes == [.init("a", mute, 1), .init("a", gain, 0)])
+        try check(store.entries["a"]?.first { $0.control == gain }?.value == 0.75)
+        f.io.writes = []
+        f.io.levels["a"] = [mute: 0, gain: 0.75]
+        let invalid = Data("bad".utf8)
+        try invalid.write(to: f.file)
+        do {
+            try protect()
+            throw Failure("corrupt journal accepted")
+        } catch JournalError.load {}
+        try check(f.io.writes.isEmpty)
+        try check(try Data(contentsOf: f.file) == invalid)
+    }
     for privacy in [false, true] {
         test("A2 corrupt active journal blocks every write, privacy=\(privacy)") { f in
             f.defaults.set(privacy, forKey: "privacyEnabled")

@@ -1,6 +1,29 @@
 import HoldMicCore
 
 func microphoneBehavior() {
+    test("M08 mixed channels cover one layer, a rejected input cannot stop a sibling") { f in
+        let left = Control(.mute, 1), right = Control(.volume, 2)
+        let original: [Control: Float] = [left: 0, right: 0.6]
+        f.io.levels["a"] = original
+        f.io.levels["c"] = [mute: 0, gain: 0.9]
+        f.io.inputs = Inventory(devices: [mic(channels: 2), b, mic("c", object: 3, primary: true)])
+        f.io.rejectedByUID["b"] = [mute, gain]
+        let m = try f.launch(selected: ["a": "A", "b": "B"])
+        m.send(.block)
+        f.flush()
+        try check(m.indicator == .error && m.snapshot.deviceStates["a"] == .muted)
+        try check(m.snapshot.dualMutedUIDs.isEmpty && f.io.levels["a"] == [left: 1, right: 0])
+        try check(f.io.levels["b"] == [mute: 0, gain: 0.5])
+        f.io.rejectedByUID = [:]
+        m.send(.unblock)
+        f.flush()
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.audio == .live && f.io.levels["a"] == original)
+        m.disableAndRestore()
+        f.flush()
+        try check(m.snapshot.waiting.isEmpty && !f.io.writes.contains { $0.uid == "c" })
+    }
     test("M01 native, Live, external mute") { f in
         let s = try f.engine()
         try check(s.reconcile(one, selectedUIDs: ["a"], target: .muted) == .muted)
