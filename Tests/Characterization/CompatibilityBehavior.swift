@@ -68,9 +68,11 @@ func compatibilityBehavior() {
         f.defaults.set(["a"], forKey: "dualMuteInputs")
         let m = try f.launch(selected: ["a": "A", "b": "B"])
         try check(!m.globalDualMute && m.snapshot.dualMutedUIDs == ["a"])
+        try check(m.snapshot.microphones.map(m.usesDualMute) == [true, false])
 
         m.globalDualMute = true
         f.flush()
+        try check(m.snapshot.microphones.map(m.usesDualMute) == [true, true])
         try check(m.globalDualMute && m.snapshot.dualMutedUIDs == ["a", "b"])
         try check(f.io.levels["b"] == [mute: 1, gain: 0])
         try check(try RecoveryLog(url: f.file).journal.dualMuteUIDs == ["a", "b"])
@@ -86,6 +88,7 @@ func compatibilityBehavior() {
         try check(next.snapshot.dualMutedUIDs == ["a", "b"])
         next.globalDualMute = false
         f.flush()
+        try check(next.snapshot.microphones.map(next.usesDualMute) == [true, false])
         try check(!next.globalDualMute && next.snapshot.dualMutedUIDs == ["a"])
         try check(try RecoveryLog(url: f.file).journal.dualMuteUIDs == ["a"])
         try check(f.io.levels["b"] == [mute: 1, gain: 0])
@@ -104,12 +107,14 @@ func compatibilityBehavior() {
         m.setControlled(m.snapshot.microphones[1], true)
         f.flush()
         try check(m.snapshot.dualMutedUIDs == ["b"] && m.snapshot.dualMuteUIDs.isEmpty)
+        try check(m.snapshot.microphones.map(m.usesDualMute) == [false, true])
         f.flush(one)
         f.io.levels["b"] = [mute: 0, gain: 0.5]
         f.flush(both)
         try check(m.snapshot.dualMutedUIDs == ["b"] && f.io.levels["a"] == [mute: 0, gain: 0.75])
         m.send(.open)
         f.flush()
+        try check(m.snapshot.microphones.map(m.usesDualMute) == [false, true])
         let writes = f.io.writes
         m.globalDualMute = false
         f.flush()
@@ -130,5 +135,65 @@ func compatibilityBehavior() {
         f.defaults.set("pulse", forKey: "menuBarMotion")
         let m = try f.launch()
         try check(m.menuBarMotion == .blink)
+    }
+    test("C07 automatic selection keeps manual choices and dual mute independent") { f in
+        let saved = ["a": "Saved A", "offline": "USB mic"]
+        f.defaults.set(["a"], forKey: "dualMuteInputs")
+        let m = try f.launch(selected: saved)
+        try check(!m.controlAllInputs && !m.globalDualMute)
+        m.send(.open)
+        f.flush()
+        m.controlAllInputs = true
+        f.flush()
+        try check(m.machine.target == .muted && m.snapshot.dualMutedUIDs == ["a"])
+        let unsupported = InputDevice(object: 3, uid: "c", name: "C", channels: 1, supportsControl: false)
+        f.flush(Inventory(devices: [a, b, unsupported]))
+        try check(f.observer.watched == ["a", "b", "offline"] && !m.snapshot.microphones[2].selected)
+        try check(m.snapshot.microphones.allSatisfy { !m.canToggle($0) })
+        try check(f.io.levels["b"] == [mute: 1, gain: 0.5])
+        m.setControlled(m.snapshot.microphones[0], false)
+        m.setDualMute(m.snapshot.microphones[0], false)
+        m.setDualMute(m.snapshot.microphones[1], true)
+        f.flush()
+        try check(m.snapshot.dualMuteUIDs == ["a"] && m.snapshot.dualMutedUIDs == ["a"])
+        try check(f.defaults.dictionary(forKey: "controlledInputs") as? [String: String] == saved)
+        try check(f.defaults.stringArray(forKey: "dualMuteInputs") == ["a"])
+
+        m.globalDualMute = true
+        f.flush()
+        try check(m.snapshot.dualMutedUIDs == ["a", "b"] && f.io.levels["b"]?[gain] == 0)
+        try check(try RecoveryLog(url: f.file).journal.dualMuteUIDs == ["a", "b", "offline"])
+        m.terminationReason = .userQuit
+        m.stop()
+        let next = try f.launch(selected: nil)
+        try check(next.controlAllInputs && next.globalDualMute && next.snapshot.dualMutedUIDs == ["a", "b"])
+        next.controlAllInputs = false
+        f.flush()
+        try check(!next.controlAllInputs && next.snapshot.selection.names == saved && next.globalDualMute)
+        try check(next.canToggle(next.snapshot.microphones[1]) && f.io.levels["b"] == [mute: 0, gain: 0.5])
+        try check(try RecoveryLog(url: f.file).journal.dualMuteUIDs == ["a", "offline"])
+        next.globalDualMute = false
+        f.flush()
+        try check(next.snapshot.dualMuteUIDs == ["a"] && next.snapshot.dualMutedUIDs == ["a"])
+    }
+    test("C08 global dual mute covers new mics without granting Live") { f in
+        let m = try f.launch()
+        m.globalDualMute = true
+        m.controlAllInputs = true
+        f.flush()
+        m.send(.open)
+        f.flush()
+        f.flush(Inventory(devices: [a, mic("b", object: 2, primary: true)]))
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted] && m.snapshot.dualMutedUIDs == ["b"])
+        try check(f.io.levels["b"] == [mute: 1, gain: 0])
+        m.globalDualMute = false
+        f.flush()
+        try check(m.controlAllInputs && m.snapshot.dualMutedUIDs.isEmpty && f.io.levels["b"]?[mute] == 1)
+        m.send(.open)
+        f.flush()
+        try check(f.io.levels["b"] == [mute: 0, gain: 0.5])
+        m.send(.mute)
+        f.flush()
+        try check(f.io.levels["b"] == [mute: 1, gain: 0.5])
     }
 }

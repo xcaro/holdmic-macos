@@ -1,9 +1,22 @@
-import Foundation
+import AppKit
 import XCTest
 import HoldMicCore
 import HoldMicMac
+@testable import HoldMic
 
 final class AudioSessionTests: XCTestCase {
+    @MainActor
+    func testPrivacyWarningListsLiveInputsAndOffersOnlyKeepOrMute() {
+        _ = NSApplication.shared
+        let live = ["Built-in Mic", "USB Mic"].enumerated().map { index, name in
+            InputDevice(object: UInt32(index + 1), uid: name, name: name, channels: 1, supportsControl: true)
+        }
+        let alert = Model.privacyLiveAlert(for: live)
+        XCTAssertEqual(alert.alertStyle, .warning)
+        XCTAssertEqual(alert.buttons.map(\.title), ["OK", "Mute All"])
+        XCTAssertTrue(live.allSatisfy { alert.informativeText.contains($0.name) })
+    }
+
     // Exercise real HAL enumeration, listener registration and queue handoff
     // without selecting any input, starting capture, or changing controls.
     func testPassiveSessionWithEmptyJournal() throws {

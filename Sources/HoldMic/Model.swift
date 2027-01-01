@@ -45,7 +45,7 @@ extension Snapshot {
         if let mixedSummary { return mixedSummary }
         let total = selection.names.count
         let connected = controlledInputs
-        if total == 0 { return "No microphones selected" }
+        if total == 0 { return controlAllInputs ? "No controllable microphones connected" : "No microphones selected" }
         if connected.count < total { return "\(connected.count) of \(total) selected microphones connected" }
         if total == 1 { return connected[0].name }
         return "\(total) microphones selected"
@@ -71,14 +71,21 @@ final class Model: ObservableObject {
     var onlyWhenAlone: Bool { session.onlyWhenAlone }
     var enabled: Bool { session.enabled }
     var recovering: Bool { session.recovering }
+    var canToggleAllInputs: Bool { session.canToggleAllInputs }
+    var controlAllInputs: Bool {
+        get { privacyEnabled || snapshot.controlAllInputs }
+        set { session.setControlAllInputs(newValue, confirm: confirmRestoreAutomaticInputs) }
+    }
     var globalDualMute: Bool {
-        get { snapshot.globalDualMute }
+        get { privacyEnabled || snapshot.globalDualMute }
         set { session.setGlobalDualMute(newValue) }
     }
+    var canTogglePrivacy: Bool { session.canTogglePrivacy }
     var privacyEnabled: Bool {
         get { session.privacyEnabled }
-        set { session.setPrivacy(newValue) }
+        set { session.setPrivacy(newValue, confirm: confirmRestoreAutomaticInputs, muteIfLive: warnLiveOnPrivacy) }
     }
+    var needsMuteBeforeLive: Bool { session.needsMuteBeforeLive }
     var watchdogStatus: WatchdogStatus { session.watchdogStatus }
     func retryWatchdog() { session.retryWatchdog() }
     var recoveredPrivately: Bool { session.privacyRecovered }
@@ -189,6 +196,10 @@ final class Model: ObservableObject {
         session.setControlled(row.id, controlled, confirm: confirmDeselect)
     }
 
+    func usesDualMute(_ row: MicrophoneRow) -> Bool {
+        row.selected && (globalDualMute || snapshot.dualMuteUIDs.contains(row.id))
+    }
+
     func setDualMute(_ row: MicrophoneRow, _ enabled: Bool) { session.setDualMute(row.id, enabled) }
     func send(_ event: TalkMachine.Event) { session.send(event) }
     func configure(_ mode: Mode) { session.configure(mode) }
@@ -205,7 +216,32 @@ final class Model: ObservableObject {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    var canRestore: Bool { machine.intent != .blocked && !recovering }
+    var warnLiveOnPrivacy: ([InputDevice]) -> Bool = { devices in
+        Model.privacyLiveAlert(for: devices).runModal() == .alertSecondButtonReturn
+    }
+
+    static func privacyLiveAlert(for devices: [InputDevice]) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let names = devices.map(\.name).joined(separator: ", ")
+        alert.messageText = devices.count == 1 ? "A microphone is still live" : "Microphones are still live"
+        alert.informativeText = "Privacy Mode is on. Choose OK to keep \(names) live, or Mute All to mute every controlled microphone."
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Mute All")
+        return alert
+    }
+
+    var confirmRestoreAutomaticInputs: ([InputDevice]) -> Bool = { devices in
+        let alert = NSAlert()
+        alert.messageText = "Return to your saved microphone selection?"
+        let names = devices.map(\.name).joined(separator: ", ")
+        alert.informativeText = "Restoring the original settings may unmute \(names)."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Turn Off and Restore")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    var canRestore: Bool { session.canRestore }
     func restoreWaiting(_ uid: String) { session.restoreWaiting(uid) }
     func disableAndRestore() { session.disableAndRestore() }
     func continueRecovery() { session.continueRecovery() }

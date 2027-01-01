@@ -10,19 +10,24 @@ struct MicrophonesSettingsView: View {
         VStack(alignment: .leading, spacing: 18) {
             SettingsSection("Microphones to control") {
                 SettingsGroup {
+                    SettingsSwitch("Control all microphones", isOn: $model.controlAllInputs)
+                        .disabled(!model.canToggleAllInputs)
                     if rows.isEmpty {
+                        Divider()
                         SettingsRow {
                             Label("No microphones found", systemImage: "mic.slash")
                                 .foregroundStyle(.secondary)
                         }
                     }
                     ForEach(rows) { mic in
-                        if mic.id != rows.first?.id { Divider() }
+                        Divider()
                         microphone(mic)
                     }
                 }
 
-                Text("One shortcut controls all selected mics. When HoldMic is enabled, selecting a mic mutes the group. Restoring can unmute a mic. Disconnected mics wait for you to choose Restore.")
+                Text(model.privacyEnabled
+                     ? "Privacy Mode locks this switch on. New mics start muted. Mute the group and go live again to open all mics."
+                     : "When HoldMic is enabled, turning this on mutes the group and includes new mics automatically. Turn it off to return to your saved choices.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 2)
@@ -31,8 +36,11 @@ struct MicrophonesSettingsView: View {
             SettingsSection("Dual mute") {
                 SettingsGroup {
                     SettingsSwitch("Use dual mute for all selected microphones", isOn: $model.globalDualMute)
+                        .disabled(model.privacyEnabled)
                 }
-                Text("HoldMic mutes the mic and sets gain to zero when supported. Block always tries both. Turn this off to use each mic’s saved setting.")
+                Text(model.privacyEnabled
+                     ? "Privacy Mode locks this switch on. HoldMic mutes the mic and sets gain to zero when supported."
+                     : "HoldMic mutes the mic and sets gain to zero when supported. Block always tries both. Turn this off to use each mic’s saved setting.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 2)
@@ -76,13 +84,15 @@ struct MicrophonesSettingsView: View {
             if model.snapshot.waiting.contains(mic.id) {
                 Button("Restore") { model.restoreWaiting(mic.id) }
                     .disabled(!model.canRestore || !mic.available)
-                    .help("Restore the original settings. This may unmute the microphone.")
+                    .help(model.enabled && model.controlAllInputs
+                          ? "Turn off Control all microphones before restoring this mic."
+                          : "Restore the original settings. This may unmute the microphone.")
             } else if mic.selected {
                 Toggle("Use dual mute every time", isOn: Binding(
-                    get: { model.snapshot.dualMuteUIDs.contains(mic.id) },
+                    get: { model.usesDualMute(mic) },
                     set: { model.setDualMute(mic, $0) }))
                     .toggleStyle(.checkbox)
-                    .disabled(model.globalDualMute)
+                    .disabled(model.globalDualMute || model.controlAllInputs)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 21)

@@ -3,7 +3,7 @@ import Foundation
 @testable import HoldMicMac
 
 func privacyBehavior() {
-    test("W01 opt in, keep Live, disable independently") { f in
+    test("W01 opt in and leave Privacy without interrupting an unchanged Live group") { f in
         let m = try f.launch()
         try check(!m.privacyEnabled && !f.helper.running && f.helper.launches.isEmpty)
         m.send(.open)
@@ -27,17 +27,16 @@ func privacyBehavior() {
         try check(f.helper.launches.isEmpty && f.defaults.bool(forKey: "privacyEnabled"))
         m.send(.enable)
         f.flush()
-        try check(f.helper.launches.isEmpty)
-        m.setControlled(m.snapshot.microphones[0], true)
-        f.flush()
-        try check(f.helper.running && m.snapshot.audio == .muted)
+        try check(f.helper.running && m.snapshot.audio == .muted && f.io.levels["a"]?[gain] == 0)
         m.send(.block)
         f.flush(empty)
         try check(m.machine.intent == .blocked && f.helper.running)
         f.flush(one)
+        var prompted = false
+        m.confirmRestoreAutomaticInputs = { _ in prompted = true; return true }
         m.privacyEnabled = false
         f.flush()
-        try check(m.machine.intent == .blocked && !f.helper.running && f.helper.launches.count == 1)
+        try check(!prompted && m.machine.intent == .blocked && m.privacyEnabled && f.helper.running)
         try check(try RecoveryLog(url: f.file).entries["a"]?.contains { $0.control == gain && $0.value == 0.75 } == true)
         try check(f.io.levels["a"] == [gain: 0, mute: 1])
     }
@@ -51,6 +50,7 @@ func privacyBehavior() {
         f.flush(both)
         m.privacyEnabled = true
         f.flush()
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
         m.privacyEnabled = false
         f.flush(primary)
         try check(m.snapshot.audio == .mixed && f.io.levels["b"]?[mute] == 1)
@@ -62,7 +62,7 @@ func privacyBehavior() {
         try check(!f.io.writes.contains(.init("b", mute, 0)))
         m.send(.open)
         f.flush()
-        try check(m.snapshot.audio == .live && f.io.writes.last == .init("b", mute, 0))
+        try check(m.snapshot.audio == .live && f.io.levels["b"]?[mute] == 0)
         m.send(.interrupted)
         f.flush()
         try check(m.snapshot.audio == .muted)
@@ -123,7 +123,7 @@ func privacyBehavior() {
         try check(m.snapshot.audio == .live)
         f.keys.send(.interrupted)
         f.flush()
-        try check(m.snapshot.audio == .muted)
+        try check(m.snapshot.audio == .muted && f.io.levels["a"]?[gain] == 0)
         m.send(.open)
         f.flush()
         let writes = f.io.writes
@@ -142,25 +142,34 @@ func privacyBehavior() {
         let restarted = try f.launch()
         try check(restarted.privacyEnabled && restarted.recoveredPrivately && !restarted.recovering)
         try check(restarted.snapshot.audio == .muted && f.helper.launches.last != session)
-        try check(f.io.levels["a"]?[mute] == 1)
+        try check(f.io.levels["a"]?[mute] == 1 && f.io.levels["a"]?[gain] == 0)
     }
-    test("W07 deselect revokes journal ownership before restore, protects surviving Live input") { f in
+    test("W07 leaving Privacy revokes journal ownership before restoring automatic microphones") { f in
         f.defaults.set(true, forKey: "privacyEnabled")
         f.io.inputs = both
-        let m = try f.launch(selected: ["a": "A", "b": "B"])
+        let m = try f.launch()
         m.send(.open)
         f.flush()
-        var state: Journal?
-        let file = f.file
-        f.io.beforeWrite = { state = try RecoveryLog(url: file).journal }
         m.setControlled(m.snapshot.microphones[1], false)
         f.flush()
-        try check(state?.selectedUIDs == ["a"] && state?.devices["b"]?.disposition == .pendingRestore)
-        try check(f.helper.running && f.helper.disarms == 0 && f.helper.launches.count == 1)
-        try check(m.snapshot.audio == .live && f.io.levels["a"]?[mute] == 0)
-        m.setControlled(m.snapshot.microphones[0], false)
+        try check(m.snapshot.selection.uids == ["a", "b"] && m.snapshot.audio == .live)
+        var confirmedUIDs = [String]()
+        m.confirmRestoreAutomaticInputs = { devices in
+            confirmedUIDs = devices.map(\.uid)
+            return true
+        }
+        var state: Journal?
+        let file = f.file
+        f.io.beforeWrite = {
+            let journal = try RecoveryLog(url: file).journal
+            if journal.devices["b"]?.disposition == .pendingRestore { state = journal }
+        }
+        m.privacyEnabled = false
         f.flush()
-        try check(f.helper.disarms == 1 && !f.helper.running)
+        try check(confirmedUIDs == ["b"] && !m.privacyEnabled)
+        try check(state?.selectedUIDs == ["a"] && state?.devices["b"]?.disposition == .pendingRestore)
+        try check(!f.helper.running && f.helper.disarms == 1)
+        try check(m.snapshot.audio == .live && f.io.levels["a"]?[mute] == 0)
     }
     test("W08 bounded emergency retry isolates device failures") { f in
         let log = try RecoveryLog(url: f.file)
@@ -186,7 +195,10 @@ func privacyBehavior() {
         for value in [true, false] {
             m.privacyEnabled = value
             f.flush()
-            try check(!f.helper.running && m.snapshot.waiting == ["a"] && f.io.levels["a"]?[mute] == 1)
+            m.send(.open)
+            f.flush()
+            try check(!f.helper.running && m.snapshot.waiting == ["a"] && m.snapshot.connections.isEmpty)
+            try check(f.io.levels["a"]?[mute] == 1)
         }
     }
     test("W10 interrupt during a queued open cancels the HAL write") { f in
@@ -230,5 +242,149 @@ func privacyBehavior() {
         try check(m.presentation.hudFeedback?.state == .live && m.presentation.feedback == nil)
         f.flush()
         try check(m.presentation.feedback?.state == .live)
+    }
+    test("W13 Privacy protects automatically selected microphones across restart and reconnect") { f in
+        f.defaults.set(true, forKey: "privacyEnabled")
+        f.io.inputs = empty
+        let m = try f.launch(selected: [:])
+        m.controlAllInputs = false
+        m.globalDualMute = false
+        f.flush()
+        try check(m.controlAllInputs && m.globalDualMute && !m.canToggleAllInputs && !f.helper.running)
+        try check(!f.defaults.bool(forKey: "controlAllInputs") && !f.defaults.bool(forKey: "globalDualMute"))
+
+        var beforeMute: Journal?
+        let file = f.file
+        f.io.beforeWrite = { beforeMute = try RecoveryLog(url: file).journal }
+        f.flush(one)
+        f.io.beforeWrite = nil
+        try check(beforeMute?.selectedUIDs == ["a"] && beforeMute?.dualMuteUIDs == ["a"])
+        try check(beforeMute?.privacyEnabled == true && f.io.levels["a"]?[gain] == 0)
+        try check(m.watchdogStatus == .armed && m.snapshot.audio == .muted)
+        try check(m.snapshot.microphones.count == 1)
+        try check(m.snapshot.microphones.allSatisfy { $0.selected && !m.canToggle($0) })
+
+        f.flush(empty)
+        try check(try RecoveryLog(url: file).journal.selectedUIDs == ["a"])
+        let restarted = try f.launch(selected: nil)
+        try check(restarted.controlAllInputs && restarted.recoveredPrivately && restarted.watchdogStatus == .armed)
+        try check(try RecoveryLog(url: file).journal.selectedUIDs == ["a"])
+        f.flush(both)
+        restarted.send(.open)
+        f.flush()
+        try check(restarted.snapshot.deviceStates == ["a": .live, "b": .live])
+        f.flush(one)
+        f.io.writes = []
+        f.flush(Inventory(devices: [a, mic("b", object: 2, primary: true)]))
+        try check(restarted.snapshot.deviceStates == ["a": .live, "b": .muted])
+        try check(!f.io.writes.contains(.init("b", mute, 0)))
+
+        try check(f.defaults.dictionary(forKey: "controlledInputs")?.isEmpty == true)
+    }
+    test("W14 returning to Normal restores saved selection and dual mute preferences") { f in
+        f.io.inputs = both
+        let m = try f.launch()
+        m.setDualMute(m.snapshot.microphones[0], true)
+        f.flush()
+        m.send(.open)
+        f.flush()
+        var warnings = [[String]]()
+        m.warnLiveOnPrivacy = { devices in
+            warnings.append(devices.map(\.uid))
+            return false
+        }
+        m.privacyEnabled = true
+        f.flush()
+        try check(warnings == [["a"]])
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
+        try check(m.snapshot.selection.uids == ["a", "b"] && f.io.levels["b"]?[gain] == 0)
+        try check(m.controlAllInputs && m.globalDualMute && !m.canToggleAllInputs)
+        try check(m.snapshot.dualMuteUIDs == ["a"])
+        m.setDualMute(m.snapshot.microphones[0], false)
+        f.flush()
+        try check(f.defaults.stringArray(forKey: "dualMuteInputs") == ["a"])
+        try check(!f.defaults.bool(forKey: "controlAllInputs") && !f.defaults.bool(forKey: "globalDualMute"))
+        var prompts = [[String]]()
+        m.confirmRestoreAutomaticInputs = { devices in
+            prompts.append(devices.map(\.uid))
+            return false
+        }
+        m.privacyEnabled = false
+        f.flush()
+        try check(prompts == [["b"]] && m.privacyEnabled && m.watchdogStatus == .armed)
+        try check(f.io.levels["b"]?[mute] == 1 && f.io.levels["b"]?[gain] == 0)
+        m.confirmRestoreAutomaticInputs = { devices in
+            prompts.append(devices.map(\.uid))
+            return true
+        }
+        m.privacyEnabled = false
+        f.flush()
+        try check(prompts == [["b"], ["b"]] && !m.privacyEnabled && m.watchdogStatus == .off)
+        try check(!m.controlAllInputs && !m.globalDualMute && m.canToggleAllInputs)
+        try check(m.snapshot.selection.uids == ["a"] && m.snapshot.dualMuteUIDs == ["a"])
+        try check(m.snapshot.deviceStates == ["a": .live] && m.snapshot.waiting.isEmpty)
+        try check(f.io.levels["b"]?[mute] == 0)
+    }
+    test("W15 Privacy warning can mute every mic and leaves Normal switches independent") { f in
+        f.io.inputs = both
+        let m = try f.launch()
+        m.controlAllInputs = true
+        f.flush()
+        m.send(.open)
+        f.flush()
+        var warnings = [[String]]()
+        m.warnLiveOnPrivacy = { devices in
+            warnings.append(devices.map(\.uid))
+            return true
+        }
+        m.privacyEnabled = true
+        f.flush()
+        try check(warnings == [["a", "b"]] && m.privacyEnabled && m.watchdogStatus == .armed)
+        f.flush() // Drain the mute requested from the main-thread alert.
+        try check(m.machine.target == .muted && m.snapshot.dualMutedUIDs == ["a", "b"])
+        m.privacyEnabled = false
+        f.flush()
+        try check(m.controlAllInputs && !m.globalDualMute && !m.privacyEnabled)
+        m.privacyEnabled = true
+        f.flush()
+        try check(warnings.count == 1 && m.controlAllInputs && m.globalDualMute)
+    }
+    test("W16 OK keeps the current Live mic until the next mute and open") { f in
+        f.io.inputs = both
+        let m = try f.launch()
+        m.globalDualMute = true
+        m.send(.open)
+        f.flush()
+        f.io.writes = []
+        m.privacyEnabled = true
+        f.flush()
+        try check(!f.io.writes.contains { $0.uid == "a" } && m.snapshot.dualMutedUIDs == ["b"])
+        try check(m.needsMuteBeforeLive)
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
+        m.send(.mute)
+        f.flush()
+        try check(!m.needsMuteBeforeLive && m.snapshot.dualMutedUIDs == ["a", "b"])
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.audio == .live && f.io.levels["a"]?[gain] == 0.75 && f.io.levels["b"]?[gain] == 0.5)
+        m.privacyEnabled = false
+        f.flush()
+        try check(!m.controlAllInputs && m.globalDualMute && m.snapshot.selection.uids == ["a"])
+    }
+    test("W17 Privacy checks queued Live requests and preserves an unchanged held group on exit") { f in
+        let m = try f.launch()
+        m.controlAllInputs = true
+        f.flush()
+        var warnings = 0
+        m.warnLiveOnPrivacy = { _ in warnings += 1; return false }
+        f.keys.send(.down)
+        m.privacyEnabled = true
+        f.flush()
+        try check(warnings == 1 && m.snapshot.audio == .live && m.machine.pressedAt != nil)
+        m.privacyEnabled = false
+        f.flush()
+        try check(!m.privacyEnabled && m.snapshot.audio == .live && m.machine.pressedAt != nil)
     }
 }
