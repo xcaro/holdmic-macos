@@ -1,6 +1,7 @@
 import Foundation
 @testable import HoldMicCore
 
+@MainActor
 func recoveryBehavior() {
     test("A2 corruption during the final reconnect scan prevents the opening write") { f in
         f.defaults.set(true, forKey: "controlAllInputs")

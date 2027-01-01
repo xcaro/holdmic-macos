@@ -2,6 +2,7 @@ import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
+@MainActor
 struct MicrophonesSettingsView: View {
     @ObservedObject var model: Model
 

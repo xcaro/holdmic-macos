@@ -1,5 +1,6 @@
 import HoldMicCore
 
+@MainActor
 func shortcutBehavior() {
     test("D8 shortcut status distinguishes a locked shortcut from a confirmed Block") { f in
         f.defaults.set(true, forKey: "blocked")

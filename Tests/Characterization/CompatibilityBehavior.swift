@@ -3,6 +3,7 @@ import Combine
 import HoldMicCore
 import HoldMicMac
 
+@MainActor
 func compatibilityBehavior() {
     test("C10 watchdog status publisher only reports the current session") { f in
         f.defaults.set(["a": "A"], forKey: "controlledInputs")

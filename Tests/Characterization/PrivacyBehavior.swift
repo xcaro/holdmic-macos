@@ -2,6 +2,7 @@ import Foundation
 @testable import HoldMicCore
 @testable import HoldMicMac
 
+@MainActor
 func privacyBehavior() {
     test("D7 each successful watchdog arm resets the retry budget") { f in
         f.defaults.set(true, forKey: "privacyEnabled")
