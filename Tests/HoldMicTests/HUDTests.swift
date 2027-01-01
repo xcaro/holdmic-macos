@@ -21,14 +21,14 @@ final class HUDTests: XCTestCase {
         try XCTSkipUnless(HUDStyle.liquidGlass.isAvailable, "Native glass requires macOS 26 and Xcode 26.")
         for style in [HUDStyle.liquidGlass, .compactGlass] {
             for scheme in [ColorScheme.light, .dark] {
-                func render(_ label: some View) throws -> NSBitmapImageRep {
+                func render(_ label: some View, size: CGSize) throws -> NSBitmapImageRep {
                     let hud = label
                         .environment(\.colorScheme, scheme)
                         .environment(\.layoutDirection, .leftToRight)
                         .background(Color.gray)
                     // Without AppKit hosting, ImageRenderer can skip the entire glass subtree.
                     let host = NSHostingView(rootView: hud)
-                    XCTAssertEqual(host.fittingSize, style.size)
+                    XCTAssertEqual(host.fittingSize, size)
                     return NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: host.rootView).cgImage))
                 }
                 // Sample the middle waveform bar and the gap just to its left in both layouts.
@@ -36,17 +36,26 @@ final class HUDTests: XCTestCase {
                     let color = bitmap.colorAt(x: bitmap.pixelsWide - offset, y: bitmap.pixelsHigh / 2)
                     return try XCTUnwrap(color?.usingColorSpace(.genericGray)).whiteComponent
                 }
-                let bitmap = try render(HUDLabel(state: .live, style: style, preview: true))
+                let bitmap = try render(HUDLabel(state: .live, style: style, preview: true), size: style.size)
                 let bar = try brightness(bitmap, fromRight: 23)
                 let background = try brightness(bitmap, fromRight: 34)
                 XCTAssertGreaterThan(scheme == .light ? background - bar : bar - background, 0.2,
                                      "\(style.title) in \(scheme) mode")
                 #if compiler(>=6.2)
                 if #available(macOS 26.0, *) {
-                    // Compare with the current system appearance instead of assuming a fixed tint.
+                    // Both placements should match the system material, whatever tint the user chose.
                     let reference = try render(Color.clear.frame(width: style.size.width, height: style.size.height)
-                        .glassEffect(.clear, in: .capsule))
-                    XCTAssertEqual(background, try brightness(reference, fromRight: 34), accuracy: 0.02)
+                        .glassEffect(in: Capsule(style: .circular)), size: style.size)
+                    let expected = try brightness(reference, fromRight: 34)
+                    XCTAssertEqual(background, expected, accuracy: 0.02)
+                    let menuSize = style.size(at: 1, menuBar: true)
+                    let menu = try render(MenuBarHUD(state: .live, style: style, preview: true), size: menuSize)
+                    let menuReference = try render(Color.clear.frame(width: menuSize.width, height: menuSize.height)
+                        .glassEffect(in: .rect(cornerRadius: 21)), size: menuSize)
+                    let margin = Int(menuSize.width / 6)
+                    XCTAssertEqual(try brightness(menu, fromRight: margin),
+                                   try brightness(menuReference, fromRight: margin), accuracy: 0.02,
+                                   "\(style.title) menu bar in \(scheme) mode")
                 }
                 #endif
             }
@@ -58,7 +67,7 @@ final class HUDTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         XCTAssertEqual(HUDStyle.load(from: defaults), HUDStyle.defaultStyle)
-        defaults.set("unknown", forKey: "hudStyle")
+        defaults.set("unknown", forKey: "sharedHUDStyle")
         XCTAssertEqual(HUDStyle.load(from: defaults), HUDStyle.defaultStyle)
         defaults.set(false, forKey: "showHUD")
         defaults.set("underline", forKey: "menuBarStyle")
@@ -66,7 +75,7 @@ final class HUDTests: XCTestCase {
         for style in HUDStyle.allCases {
             style.save(to: defaults)
             XCTAssertEqual(HUDStyle.load(from: defaults), style.isAvailable ? style : .frostedGlass)
-            XCTAssertEqual(defaults.string(forKey: "hudStyle"), style.rawValue)
+            XCTAssertEqual(defaults.string(forKey: "sharedHUDStyle"), style.rawValue)
             XCTAssertEqual(style.size, style == .compactGlass ? CGSize(width: 80, height: 40) : CGSize(width: 150, height: 48))
             XCTAssertEqual(defaults.object(forKey: "showHUD") as? Bool, false)
             XCTAssertEqual(defaults.string(forKey: "menuBarStyle"), "underline")
@@ -110,16 +119,51 @@ final class HUDTests: XCTestCase {
         XCTAssertEqual(HUDLayout.load(from: defaults), layout)
     }
 
-    func testIndependentStylesAndSharedSizeSurviveRelaunch() throws {
+    func testMigratesActiveHUDStyleOnceBeforeChangingPosition() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        HUDStyle.flat.save(to: defaults)
+        for followsMenu in [true, false] {
+            defaults.removePersistentDomain(forName: suite)
+            var layout = HUDLayout(vertical: .bottom, horizontal: .center)
+            layout.followsMenuBarIcon = followsMenu
+            layout.save(to: defaults)
+            defaults.set("flat", forKey: "hudStyle")
+            defaults.set("compactGlass", forKey: "menuBarHUDStyle")
+            let selected: HUDStyle = followsMenu ? .compactGlass : .flat
+            let resolved = selected.isAvailable ? selected : .defaultStyle
+            XCTAssertEqual(HUDStyle.load(from: defaults), resolved)
+            XCTAssertEqual(defaults.string(forKey: "sharedHUDStyle"), selected.rawValue)
+            layout.followsMenuBarIcon.toggle()
+            layout.save(to: defaults)
+            XCTAssertEqual(HUDStyle.load(from: defaults), resolved)
+        }
+    }
+
+    func testMigrationKeepsDefaultWhenOnlyInactivePositionHadACustomStyle() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "hudFollowsMenuBarIcon")
+        defaults.set("flat", forKey: "hudStyle")
+        XCTAssertEqual(HUDStyle.load(from: defaults), .defaultStyle)
+        defaults.set(false, forKey: "hudFollowsMenuBarIcon")
+        XCTAssertEqual(HUDStyle.load(from: defaults), .defaultStyle)
+    }
+
+    func testStyleAndSizeSurvivePositionChangesAndRelaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         for style in HUDStyle.allCases {
-            style.save(to: defaults, menuBar: true)
-            XCTAssertEqual(HUDStyle.load(from: defaults), .flat)
-            XCTAssertEqual(HUDStyle.load(from: defaults, menuBar: true), style.isAvailable ? style : .defaultStyle)
-            XCTAssertEqual(defaults.string(forKey: "menuBarHUDStyle"), style.rawValue)
+            style.save(to: defaults)
+            var layout = HUDLayout()
+            for followsMenu in [true, false, true] {
+                layout.followsMenuBarIcon = followsMenu
+                layout.save(to: defaults)
+                XCTAssertEqual(HUDStyle.load(from: defaults), style.isAvailable ? style : .defaultStyle)
+                XCTAssertEqual(defaults.string(forKey: "sharedHUDStyle"), style.rawValue)
+            }
         }
         for saved in [0.0, -1, 1.6] {
             defaults.set(saved, forKey: "hudScale")
@@ -158,6 +202,54 @@ final class HUDTests: XCTestCase {
         }
         XCTAssertLessThan(HUDStyle.compactGlass.size(at: 1, menuBar: true).width,
                           HUDStyle.liquidGlass.size(at: 1, menuBar: true).width)
+    }
+
+    @MainActor
+    func testDisplayGlassHUDsHaveSemicircularEnds() throws {
+        try XCTSkipUnless(HUDStyle.liquidGlass.isAvailable, "Native glass requires macOS 26 and Xcode 26.")
+        for style in [HUDStyle.liquidGlass, .compactGlass] {
+            for scale in [HUDLayout.scaleRange.lowerBound, 1, HUDLayout.scaleRange.upperBound] {
+                let hud = HUDLabel(state: .live, style: style, preview: true, scale: scale)
+                let host = NSHostingView(rootView: hud)
+                let renderer = ImageRenderer(content: host.rootView)
+                renderer.scale = 2
+                let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+                let inset = bitmap.pixelsHigh / 10
+                for x in [inset, bitmap.pixelsWide - 1 - inset] {
+                    // A semicircle clears the corners but covers the middle at the same x.
+                    for y in [inset, bitmap.pixelsHigh - 1 - inset] {
+                        XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: x, y: y)).alphaComponent, 0.3)
+                    }
+                    let middle = try XCTUnwrap(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2))
+                    XCTAssertGreaterThan(middle.alphaComponent, 0.5)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testGlassMenuBarPointerStaysConnectedAtScreenEdges() throws {
+        try XCTSkipUnless(HUDStyle.liquidGlass.isAvailable, "Native glass requires macOS 26 and Xcode 26.")
+        for style in [HUDStyle.liquidGlass, .compactGlass] {
+            for scale in [HUDLayout.scaleRange.lowerBound, HUDLayout.scaleRange.upperBound] {
+                let size = style.size(at: scale, menuBar: true)
+                let ratio = size.width / HUDLayout.menuBarSize.width
+                for x in [16 * ratio, size.width - 16 * ratio] {
+                    let hud = MenuBarHUD(state: .live, pointerX: x, style: style, scale: scale, preview: true)
+                    let host = NSHostingView(rootView: hud)
+                    let renderer = ImageRenderer(content: host.rootView)
+                    renderer.scale = 2
+                    let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+                    func alpha(_ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
+                        try XCTUnwrap(bitmap.colorAt(x: Int(x * renderer.scale), y: Int(y * renderer.scale))).alphaComponent
+                    }
+                    for y in stride(from: 1.0, through: 12.0, by: 1.0) {
+                        XCTAssertGreaterThan(try alpha(x, y * ratio), 0.5)
+                    }
+                    XCTAssertLessThan(try alpha(size.width / 2, 4 * ratio), 0.3)
+                }
+            }
+        }
     }
 
     @MainActor

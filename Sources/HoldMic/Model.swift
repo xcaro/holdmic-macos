@@ -113,12 +113,6 @@ final class Model: ObservableObject {
             changed()
         }
     }
-    @Published var menuBarHUDStyle: HUDStyle {
-        didSet {
-            menuBarHUDStyle.save(to: defaults, menuBar: true)
-            changed()
-        }
-    }
     @Published var hudLayout: HUDLayout {
         didSet {
             hudLayout.save(to: defaults)
@@ -172,7 +166,6 @@ final class Model: ObservableObject {
         self.session = try SessionCoordinator(folder: folder, defaults: defaults, session: session,
                                               keys: keys, clock: clock, automatic: automatic, watchdog: watchdog)
         hudStyle = HUDStyle.load(from: defaults)
-        menuBarHUDStyle = HUDStyle.load(from: defaults, menuBar: true)
         hudLayout = HUDLayout.load(from: defaults)
         if let value = defaults.string(forKey: "menuBarStyle"), let style = MenuBarStyle(rawValue: value) {
             menuBarStyle = style

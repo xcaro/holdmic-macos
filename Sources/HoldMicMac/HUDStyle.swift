@@ -40,14 +40,24 @@ public enum HUDStyle: String, CaseIterable {
         return CGSize(width: (base.width * scale).rounded(), height: (base.height * scale).rounded())
     }
 
-    public static func load(from defaults: UserDefaults, menuBar: Bool = false) -> Self {
+    private static let styleKey = "sharedHUDStyle"
+
+    public static func load(from defaults: UserDefaults) -> Self {
+        // Migrate the active position once, including an implicit default.
+        // Keep the two old preferences intact for older builds.
+        if defaults.object(forKey: styleKey) == nil,
+           defaults.object(forKey: "hudStyle") != nil || defaults.object(forKey: "menuBarHUDStyle") != nil {
+            let key = defaults.bool(forKey: "hudFollowsMenuBarIcon") ? "menuBarHUDStyle" : "hudStyle"
+            let selected = defaults.string(forKey: key).flatMap(Self.init(rawValue:)) ?? defaultStyle
+            selected.save(to: defaults)
+        }
         // Keep a saved glass preference intact for a future macOS upgrade.
-        guard let value = defaults.string(forKey: menuBar ? "menuBarHUDStyle" : "hudStyle"),
+        guard let value = defaults.string(forKey: styleKey),
               let style = Self(rawValue: value), style.isAvailable else { return defaultStyle }
         return style
     }
 
-    public func save(to defaults: UserDefaults, menuBar: Bool = false) {
-        defaults.set(rawValue, forKey: menuBar ? "menuBarHUDStyle" : "hudStyle")
+    public func save(to defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: Self.styleKey)
     }
 }

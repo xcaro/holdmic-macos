@@ -10,15 +10,15 @@ func compatibilityBehavior() {
         try check(m.muteSound == .basso && m.unmuteSound == .tink)
         try check(m.hudLayout == HUDLayout() && m.hudStyle == .defaultStyle && m.menuBarStyle == .cornerDot)
         try check(m.menuBarSymbol == .microphone && m.menuBarMotion == .blink)
-        try check(m.menuBarHUDStyle == .defaultStyle && m.hudLayout.scale == 1)
+        try check(m.hudLayout.scale == 1)
         m.setOnlyWhenAlone(false)
         m.setShortcut(.function)
         m.configure(.hybrid)
         m.hudStyle = .flat
-        m.menuBarHUDStyle = .frostedGlass
         m.hudLayout = HUDLayout(vertical: .bottom, horizontal: .right)
         m.hudLayout.scale = 1.25
         m.hudLayout.followsMenuBarIcon = true
+        try check(m.hudStyle == .flat)
         m.showHUD = false
         m.muteSound = .morse
         m.unmuteSound = .none
@@ -43,7 +43,10 @@ func compatibilityBehavior() {
         try check(next.muteSound == .morse && next.unmuteSound == .none)
         try check(next.hudLayout == m.hudLayout && next.hudStyle == .flat && next.menuBarStyle == .badge)
         try check(next.menuBarSymbol == .waveform && next.menuBarMotion == .steady)
-        try check(next.menuBarHUDStyle == .frostedGlass && next.hudLayout.scale == 1.25)
+        try check(next.hudLayout.scale == 1.25)
+        next.hudStyle = .frostedGlass
+        next.hudLayout.followsMenuBarIcon = false
+        try check(next.hudStyle == .frostedGlass && HUDStyle.load(from: f.defaults) == .frostedGlass)
     }
     test("C02 selection by UID, adding mutes Live group") { f in
         f.io.inputs = both

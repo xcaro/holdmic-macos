@@ -24,12 +24,12 @@ struct HUDSettingsView: View {
             if model.showHUD {
                 SettingsPreview(sample: $sample, height: menuBar ? MenuBarPreview.hudPreviewHeight : 119) {
                     if menuBar {
-                        MenuBarPreview(state: sample, icon: icon, hudStyle: model.menuBarHUDStyle,
+                        MenuBarPreview(state: sample, icon: icon, hudStyle: model.hudStyle,
                                        hudScale: model.hudLayout.scale)
                     } else {
                         HUDLabel(state: sample, style: model.hudStyle, icon: icon, preview: true,
                                  scale: model.hudLayout.scale)
-                            .padding(13)
+                            .padding(HUDLabel.shadowInsets)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: previewAlignment)
                             .environment(\.layoutDirection, .leftToRight)
                             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: previewAlignment)
@@ -58,7 +58,7 @@ struct HUDSettingsView: View {
                         Text("Style")
                             .accessibilityHidden(true)
                         Spacer()
-                        Picker("HUD style", selection: menuBar ? $model.menuBarHUDStyle : $model.hudStyle) {
+                        Picker("HUD style", selection: $model.hudStyle) {
                             ForEach(HUDStyle.allCases, id: \.self) { style in
                                 Text(style.isAvailable ? style.title : "\(style.title) (macOS 26+)")
                                     .tag(style)
