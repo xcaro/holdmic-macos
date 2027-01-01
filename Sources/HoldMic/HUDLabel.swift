@@ -3,6 +3,9 @@ import HoldMicCore
 import HoldMicMac
 
 struct HUDLabel: View {
+    // Reserve the same space for the exterior shadow in the panel and the settings preview.
+    static let shadowInsets = EdgeInsets(top: 16, leading: 20, bottom: 24, trailing: 20)
+
     let state: Indicator
     let style: HUDStyle
     var icon = MenuBarIcon()
@@ -19,15 +22,6 @@ struct HUDLabel: View {
             case .flat, .frostedGlass: classicLabel
             }
         }
-        .background {
-            // Keep the shadow outside the capsule so clear glass stays untinted.
-            Capsule()
-                .fill(.black.opacity(0.14))
-                .blur(radius: 4)
-                .offset(y: 2)
-                .overlay { Capsule().blendMode(.destinationOut) }
-                .compositingGroup()
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("HoldMic " + statusTitle)
     }
@@ -36,14 +30,14 @@ struct HUDLabel: View {
     private var glassLabel: some View {
         let compact = style == .compactGlass
         HStack(spacing: 10 * scale) {
-            MenuBarIconView(state: state, icon: icon, scale: 0.88 * scale)
+            MenuBarIconView(state: state, icon: icon, scale: 1.05 * scale)
                 .frame(width: 23 * scale)
             if !compact { title }
             waveform.foregroundStyle(Color(nsColor: .labelColor))
         }
         .padding(.horizontal, compact ? 0 : 15 * scale)
         .frame(width: size.width, height: size.height)
-        .hudGlass(in: .capsule)
+        .hudGlass(in: Capsule(style: .circular))
     }
 
     private var classicLabel: some View {
@@ -64,6 +58,7 @@ struct HUDLabel: View {
             HUDBackdrop(style: style, preview: preview, size: size, outline: Capsule(style: .circular))
                 .environment(\.colorScheme, style == .flat ? .dark : .light)
         }
+        .hudShadow(in: Capsule(), opacity: 0.14, radius: 4, y: 2)
     }
 
     var statusTitle: String {

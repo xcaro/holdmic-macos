@@ -9,7 +9,6 @@ final class MicrophoneHUD: NSObject {
     private var panels: [NSPanel] = []
     private var last: MicrophoneFeedback?
     private var style = HUDStyle.defaultStyle
-    private var menuBarStyle = HUDStyle.defaultStyle
     private var layout = HUDLayout()
     private var icon = MenuBarIcon()
     private var indicator: Indicator = .idle
@@ -29,15 +28,13 @@ final class MicrophoneHUD: NSObject {
     }
 
     func update(_ feedback: MicrophoneFeedback?, indicator: Indicator, style: HUDStyle,
-                menuBarStyle: HUDStyle, layout: HUDLayout, icon: MenuBarIcon) {
+                layout: HUDLayout, icon: MenuBarIcon) {
         // The menu can report Live even if another mic failed. Use its indicator
         // for the glyph and keep the confirmed feedback for timing and warnings.
-        let changed = self.icon != icon || self.indicator != indicator || self.style != style ||
-            self.menuBarStyle != menuBarStyle || self.layout != layout
+        let changed = self.icon != icon || self.indicator != indicator || self.style != style || self.layout != layout
         self.icon = icon
         self.indicator = indicator
         self.style = style
-        self.menuBarStyle = menuBarStyle
         self.layout = layout
         guard feedback != last else {
             // A slider drag should only update a visible HUD, without restarting its timer.
@@ -90,7 +87,7 @@ final class MicrophoneHUD: NSObject {
         private var insets: EdgeInsets {
             switch self {
             case .menuBar: return EdgeInsets(top: HUDLayout.menuBarGap, leading: 20, bottom: 24, trailing: 20)
-            case .grid: return EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+            case .grid: return HUDLabel.shadowInsets
             }
         }
 
@@ -120,9 +117,9 @@ final class MicrophoneHUD: NSObject {
            let screen = window.screen {
             let iconFrame = window.convertToScreen(button.convert(button.bounds, to: nil))
             if let placement = layout.menuBarPlacement(icon: iconFrame, screen: screen.frame, visible: screen.visibleFrame,
-                                                       safeTop: screen.safeAreaInsets.top, style: menuBarStyle) {
+                                                       safeTop: screen.safeAreaInsets.top, style: style) {
                 return [(placement.frame, .menuBar(indicator, pointerX: placement.pointerX, icon,
-                                                   menuBarStyle, scale: layout.scale))]
+                                                   style, scale: layout.scale))]
             }
         }
         let size = style.size(at: layout.scale)

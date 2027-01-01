@@ -24,6 +24,7 @@ struct MenuBarIconView: View {
     var dark: Bool? = nil
     var scale: CGFloat = 1
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -43,7 +44,10 @@ struct MenuBarIconView: View {
     }
 
     private func image(motion: MenuBarMotion = .steady, phase: Double = 0) -> Image {
-        Image(nsImage: state.statusImage(style: icon.style, dark: dark ?? (scheme == .dark),
-                                        symbol: icon.symbol, motion: motion, phase: phase, scale: scale))
+        // Fractional NSImage sizes soften the mic and badge at smaller HUD scales.
+        let pixelHeight = icon.style.size.height * displayScale
+        let alignedScale = (scale * pixelHeight).rounded() / pixelHeight
+        return Image(nsImage: state.statusImage(style: icon.style, dark: dark ?? (scheme == .dark),
+                                               symbol: icon.symbol, motion: motion, phase: phase, scale: alignedScale))
     }
 }

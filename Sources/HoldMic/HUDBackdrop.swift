@@ -15,7 +15,8 @@ extension View {
     func hudGlass(in shape: some Shape) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
-            glassEffect(.clear, in: shape)
+            background { HUDGlassSurface(outline: shape) }
+                .hudShadow(in: shape, opacity: 0.16, radius: 9, y: 5)
         } else {
             background(.regularMaterial, in: shape)
         }
@@ -23,7 +24,45 @@ extension View {
         background(.regularMaterial, in: shape)
         #endif
     }
+
+    // Only cast the shadow outside the outline. A filled silhouette behind
+    // the glass would also darken the desktop seen through it.
+    func hudShadow(in shape: some Shape, opacity: Double, radius: CGFloat, y: CGFloat) -> some View {
+        background {
+            shape.fill(.black.opacity(opacity))
+                .blur(radius: radius)
+                .offset(y: y)
+                .overlay { shape.blendMode(.destinationOut) }
+                .compositingGroup()
+        }
+    }
 }
+
+#if compiler(>=6.2)
+@available(macOS 26, *)
+private struct HUDGlassSurface<Outline: Shape>: View {
+    let outline: Outline
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        // Keep the system material and its accessibility overrides. Only the
+        // background lets a little more detail through, never the glyphs.
+        if reduceTransparency || contrast == .increased {
+            Color.clear.glassEffect(in: outline)
+        } else {
+            let highlight = LinearGradient(colors: [.white.opacity(0.095), .white.opacity(0.04)],
+                                           startPoint: .top, endPoint: .bottom)
+            outline.fill(highlight)
+                .opacity(scheme == .light ? 1 : 0)
+                .blendMode(.plusLighter)
+                .glassEffect(in: outline)
+                .opacity(0.95)
+        }
+    }
+}
+#endif
 
 struct HUDBackdrop<Outline: Shape>: View {
     let style: HUDStyle

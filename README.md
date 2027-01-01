@@ -95,11 +95,11 @@ Under **Position**, choose **Menu Bar** for a rounded popover pointing to the Ho
 
 The six grid positions apply to each display. The default is **Top center**. HoldMic keeps the HUD clear of the menu bar, camera housing, and Dock.
 
-After choosing a position, select **Flat**, **Frosted Glass**, **Liquid Glass**, or **Compact Glass** under **Style**. HoldMic remembers separate styles for the menu bar popover and the grid. **Compact Glass** gives you a smaller popover at the menu bar or just an icon and three bars on the grid. The animated bars indicate that the mic is live. They do not measure sound levels.
+Choose **Flat**, **Frosted Glass**, **Liquid Glass**, or **Compact Glass** under **Style**. Your choice stays the same when you move the HUD between the menu bar and any of the six screen positions. **Compact Glass** gives you a smaller popover at the menu bar or just an icon and three bars on the grid. The animated bars indicate that the mic is live. They do not measure sound levels.
 
 Drag **Size** to scale both HUDs from 60% to 150% in 5% steps. The reset button restores 100%. The menu bar icon itself stays the same size. Use **Preview** to check the result without changing the mic state.
 
-**Liquid Glass** and **Compact Glass** require macOS 26 or later and a build made with Xcode 26 or later. Both follow the macOS appearance. Liquid Glass is the default when available. Otherwise, the two options are disabled and HoldMic uses **Frosted Glass** by default. If your saved style is unavailable, HoldMic shows Frosted Glass and keeps your preference for a future upgrade. **Flat** stays dark and Frosted Glass stays light.
+**Liquid Glass** and **Compact Glass** require macOS 26 or later and a build made with Xcode 26 or later. Both use the system glass material in the HUD and its preview. Adjust Liquid Glass in **System Settings → Appearance** on supported versions of macOS. Liquid Glass is the default when available. Otherwise, the two options are disabled and HoldMic uses **Frosted Glass** by default. If your saved style is unavailable, HoldMic shows Frosted Glass and keeps your preference for a future upgrade. **Flat** stays dark and Frosted Glass stays light.
 
 ## If the icon stays the same when you hold the shortcut
 
