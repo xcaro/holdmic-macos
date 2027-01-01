@@ -29,8 +29,9 @@ public struct Snapshot: Equatable {
             selection.names.keys.allSatisfy { deviceStates[$0] == .muted }
     }
     public var mixedSummary: String? {
-        let live = deviceStates.values.filter { $0 == .live }.count
-        let muted = deviceStates.values.filter { $0 == .muted }.count
+        let group = selection.uids.compactMap { deviceStates[$0] }
+        let live = group.filter { $0 == .live }.count
+        let muted = group.filter { $0 == .muted }.count
         return live > 0 && muted > 0 ? "\(live) Live · \(muted) Muted" : nil
     }
     public init() {}
@@ -301,8 +302,9 @@ public final class AudioSession {
             ($0, target == .blocked ? Target.blocked : (grants.live.contains($0) ? .live : .muted))
         })
         func apply(mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
-            silencer.reconcile(inputs, targets: targets, restoring: [], disabled: target == .restore,
-                               dualMuteUIDs: effectiveDualMuteUIDs, now: clock(), mayOpen: mayOpen)
+            silencer.reconcile(inputs, targets: targets, selectedUIDs: selection.uids, restoring: [],
+                               disabled: target == .restore, dualMuteUIDs: effectiveDualMuteUIDs,
+                               now: clock(), mayOpen: mayOpen)
         }
         let state = apply { _ in
             guard let epoch else { return true }
@@ -392,8 +394,8 @@ public final class AudioSession {
             // only controls whose originals are already durable.
             let owned = selected.union(log.journal.waiting).intersection(silencer.pendingUIDs)
             let safe = Dictionary(uniqueKeysWithValues: owned.map { ($0, blocked ? Target.blocked : .muted) })
-            _ = silencer.reconcile(inputs, targets: safe, restoring: [], disabled: target == .restore,
-                                   dualMuteUIDs: effectiveDualMuteUIDs, now: clock())
+            _ = silencer.reconcile(inputs, targets: safe, selectedUIDs: selected, restoring: [],
+                                   disabled: target == .restore, dualMuteUIDs: effectiveDualMuteUIDs, now: clock())
             result.deviceStates = silencer.deviceStates
             result.audio = .error([error.localizedDescription])
         }

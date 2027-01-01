@@ -39,14 +39,14 @@ public final class Silencer {
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> AudioState {
         let wanted: Set<String> = target == .restore ? [] : selectedUIDs
         return reconcile(inventory, targets: Dictionary(uniqueKeysWithValues: wanted.map { ($0, target) }),
-                         restoring: pendingUIDs.subtracting(wanted), disabled: target == .restore,
+                         selectedUIDs: wanted, restoring: pendingUIDs.subtracting(wanted), disabled: target == .restore,
                          dualMuteUIDs: dualMuteUIDs, now: now)
     }
 
     /// The session explicitly assigns each device an operation. Missing devices
     /// never acquire authority to open or restore by returning to inventory.
-    public func reconcile(_ inventory: Inventory, targets: [String: Target], restoring: Set<String>,
-                          disabled: Bool, dualMuteUIDs: Set<String>, now: TimeInterval,
+    public func reconcile(_ inventory: Inventory, targets: [String: Target], selectedUIDs: Set<String>,
+                          restoring: Set<String>, disabled: Bool, dualMuteUIDs: Set<String>, now: TimeInterval,
                           mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
         var next: [String: Attempt] = [:]
         var failures: [String] = []
@@ -92,9 +92,11 @@ public final class Silencer {
                 && (!targets.values.contains(.live) || pendingReads == next.count)
             return .error(failures)
         }
-        if next.isEmpty { return targets.isEmpty ? .idle : .noDevice }
-        if deviceStates.values.contains(.live) {
-            return deviceStates.values.contains(.muted) ? .mixed : .live
+        // Waiting inputs can cause errors but cannot confirm the group's state.
+        let group = selectedUIDs.compactMap { deviceStates[$0] }
+        if group.isEmpty { return selectedUIDs.isEmpty ? .idle : .noDevice }
+        if group.contains(.live) {
+            return group.contains(.muted) ? .mixed : .live
         }
         return .muted
     }
