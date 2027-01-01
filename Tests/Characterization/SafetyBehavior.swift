@@ -16,6 +16,27 @@ private func twoLive(_ f: Fixture) throws -> Model {
 }
 
 func safetyBehavior() {
+    test("A5 release deadline still mutes A while confirming removal of B") { f in
+        f.io.inputs = both
+        let m = try f.launch(selected: ["a": "A", "b": "B"])
+        m.send(.down)
+        f.flush()
+        m.send(.up)
+        try check(m.machine.deadline != nil && m.snapshot.audio == .live)
+        var mutedInDialog = false
+        m.confirmDeselect = { [unowned m] in
+            f.clock.advance(5)
+            m.send(.timer)
+            m.send(.open)
+            f.flush()
+            mutedInDialog = m.machine.deadline == nil && f.io.levels["a"]?[mute] == 1
+            return false
+        }
+        m.setControlled(m.snapshot.microphones[1], false)
+        f.flush()
+        try check(mutedInDialog && m.snapshot.audio == .muted)
+        try check(m.snapshot.selection.uids == ["a", "b"])
+    }
     test("S01 migration with Blocked and unselected records") { f in
         let legacy: Originals = [
             "a": [Original(control: gain, value: 0.65, used: true), Original(control: mute, value: 0, used: true)],

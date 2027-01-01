@@ -127,6 +127,7 @@ public final class SessionCoordinator: ObservableObject {
         case .disable: return // lifecycle command only
         case .interrupted: audio.interruptPendingOpens()
         case .mute: break
+        case .timer where machine.deadline != nil: break // Release must expire even during a confirmation.
         default:
             guard !recovering, !confirming else { return }
         }
