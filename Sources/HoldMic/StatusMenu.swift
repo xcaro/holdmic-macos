@@ -214,7 +214,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         enableItem.isHidden = model.enabled
         unblockItem.isHidden = !blocked
         muteItem.isHidden = !active || !hasSelection || machine.target != .live
-        liveItem.isHidden = !active || (machine.target == .live && snapshot.mixedSummary == nil) || snapshot.connections.isEmpty
+        liveItem.isHidden = !active || model.needsMuteBeforeLive || snapshot.connections.isEmpty ||
+            (machine.target == .live && snapshot.mixedSummary == nil)
         blockItem.isHidden = !active || !hasSelection
         disableItem.isHidden = !model.enabled
         actionSeparator.isHidden = [retryItem, permissionItem, enableItem, unblockItem, liveItem, muteItem, blockItem]

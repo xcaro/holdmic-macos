@@ -25,6 +25,8 @@ final class Fixture {
         let model = try Model(folder: folder, defaults: defaults, session: audio,
                               keys: keys, clock: clock.read, automatic: false, watchdog: watchdog)
         model.confirmDeselect = { true }
+        model.warnLiveOnPrivacy = { _ in false }
+        model.confirmRestoreAutomaticInputs = { _ in true }
         flush()
         return model
     }

@@ -214,4 +214,88 @@ func safetyBehavior() {
         try check(first != nil)
         try withExtendedLifetime(first) { try check(SessionLock(folder: f.folder) == nil) }
     }
+    test("S14 a mic first seen during Go Live cannot inherit it on reconnect") { f in
+        let m = try f.launch()
+        m.controlAllInputs = true
+        f.flush()
+        f.io.inputs = both
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
+        f.flush(one)
+        f.flush(primaryB)
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
+        try check(!f.io.writes.contains(.init("b", mute, 0)))
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.audio == .live)
+        f.flush(one)
+        f.flush(primaryB)
+        try check(m.snapshot.audio == .live)
+    }
+    test("S15 switching the selection policy while disabled does not touch hardware") { f in
+        f.defaults.set(true, forKey: "disabled")
+        let m = try f.launch()
+        var prompted = false
+        m.confirmRestoreAutomaticInputs = { _ in prompted = true; return false }
+        m.controlAllInputs = true
+        f.flush(both)
+        try check(m.controlAllInputs && m.snapshot.selection.uids == ["a", "b"])
+        m.controlAllInputs = false
+        f.flush()
+        try check(!m.controlAllInputs && m.snapshot.selection.uids == ["a"])
+        try check(!prompted && f.io.writes.isEmpty && !m.enabled)
+    }
+    test("S16 cancel keeps automatic mics muted and a reconnect invalidates confirmation") { f in
+        f.io.inputs = both
+        let m = try f.launch()
+        m.controlAllInputs = true
+        f.flush()
+        m.send(.open)
+        f.flush()
+        var asked = [String]()
+        m.confirmRestoreAutomaticInputs = { devices in
+            if f.io.levels["a"]?[mute] == 0 && f.io.levels["b"]?[mute] == 1 {
+                asked = devices.map(\.uid)
+            }
+            return false
+        }
+        m.controlAllInputs = false
+        f.flush()
+        try check(asked == ["b"] && m.controlAllInputs && m.snapshot.audio == .mixed)
+        m.confirmRestoreAutomaticInputs = { _ in
+            f.flush(one)
+            f.flush(both)
+            return true
+        }
+        f.io.writes = []
+        m.controlAllInputs = false
+        f.flush()
+        try check(!m.controlAllInputs && m.snapshot.selection.uids == ["a"] && m.snapshot.waiting == ["b"])
+        try check(!f.io.writes.contains(.init("b", mute, 0)))
+        m.restoreWaiting("b")
+        f.flush()
+        try check(m.snapshot.waiting.isEmpty && f.io.levels["b"]?[mute] == 0)
+    }
+    test("S17 automatic mics released offline still require an explicit restore") { f in
+        f.io.inputs = both
+        let m = try f.launch()
+        m.controlAllInputs = true
+        f.flush(one)
+        m.controlAllInputs = false
+        f.flush(both)
+        try check(m.snapshot.selection.uids == ["a"] && m.snapshot.waiting == ["b"])
+        m.controlAllInputs = true
+        f.flush()
+        m.restoreWaiting("b")
+        m.send(.open)
+        f.flush()
+        try check(!m.canRestore && m.snapshot.deviceStates == ["a": .live, "b": .muted])
+        m.controlAllInputs = false
+        f.flush()
+        try check(m.canRestore && m.snapshot.waiting == ["b"])
+        m.restoreWaiting("b")
+        f.flush()
+        try check(m.snapshot.waiting.isEmpty && f.io.levels["b"]?[mute] == 0)
+    }
 }

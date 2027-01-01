@@ -14,13 +14,16 @@ struct GeneralSettingsView: View {
 
             SettingsSection("Privacy & Safety") {
                 SettingsGroup {
-                    SettingsSwitch("Keep microphones muted after interruptions", isOn: $model.privacyEnabled)
-                        .disabled(model.recovering)
+                    SettingsSwitch("Privacy Mode", isOn: $model.privacyEnabled)
+                        .disabled(!model.canTogglePrivacy)
                     Divider()
                     SettingsRow {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text("Attempt to keep selected microphones muted after a crash, logout, shutdown, or restart. Quit and Restore and Disable and Restore will still restore your original settings.")
+                            Text("Privacy Mode turns on both Control all microphones and Dual mute. It tries to keep mics muted after a crash, logout, shutdown, or restart.")
                             if model.privacyEnabled {
+                                Text(model.machine.intent == .blocked
+                                     ? "Unblock the microphones before turning off Privacy Mode."
+                                     : "Turning this off brings back your saved settings. HoldMic asks before restoring additional mics because this can unmute them.")
                                 Text("Protection is best-effort. Devices may reset before HoldMic starts.")
                                 if login.status != .enabled {
                                     Text("HoldMic can reapply mute after you open the app.")

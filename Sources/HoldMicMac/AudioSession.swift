@@ -4,8 +4,9 @@ import HoldMicAudio
 
 public struct Snapshot: Equatable {
     public var target = Target.restore
+    public var controlAllInputs = false
     public var globalDualMute = false
-    // Keep the individual checkbox values visible even while the override is on.
+    // Saved per-mic choices survive the global override.
     public var dualMuteUIDs: Set<String> = []
     public var dualMutedUIDs: Set<String> = []
     public var inventory = Inventory(devices: [])
@@ -45,13 +46,22 @@ public final class AudioSession {
     private var recovering = false
     private var blocked: Bool
     private var issues: [String] = []
-    private var prepared: String?
+    enum Deselection: Equatable {
+        case input(String)
+        case automaticInputs
+        case leavePrivacy
+    }
+    private var prepared: (change: Deselection, connections: [String: UUID])?
     private let commandLock = NSLock()
     private var commandGeneration: UInt64 = 0
     private var appliedGeneration: UInt64 = 0
     private var interruption: UInt64 = 0
-    private var selection: Selection
-    private var globalDualMute: Bool
+    private var manualSelection: Selection
+    // The override grows as devices arrive. Only manualSelection is saved as controlledInputs.
+    private var allInputs: Selection?
+    private var selection: Selection { allInputs ?? manualSelection }
+    private var normalDualMute: Bool
+    private var globalDualMute: Bool { privacy || normalDualMute }
     private var dualMuteUIDs: Set<String>
     private var effectiveDualMuteUIDs: Set<String> { globalDualMute ? selection.uids : dualMuteUIDs }
     private var target = Target.restore
@@ -64,6 +74,7 @@ public final class AudioSession {
     private var publish: ((Snapshot) -> Void)?
     private let defaults: UserDefaults
     private let selectionKey = "controlledInputs"
+    private let controlAllKey = "controlAllInputs"
     private let globalDualMuteKey = "globalDualMute"
     private let dualMuteKey = "dualMuteInputs"
     public let needsRecovery: Bool
@@ -80,17 +91,25 @@ public final class AudioSession {
         self.automatic = automatic
         self.defaults = defaults
         // The old priority list contains unchosen system defaults. Never import it.
-        selection = Selection(names: defaults.dictionary(forKey: selectionKey) as? [String: String] ?? [:])
-        globalDualMute = defaults.bool(forKey: globalDualMuteKey)
-        dualMuteUIDs = Set(defaults.stringArray(forKey: dualMuteKey) ?? []).intersection(selection.uids)
+        manualSelection = Selection(names: defaults.dictionary(forKey: selectionKey) as? [String: String] ?? [:])
+        normalDualMute = defaults.bool(forKey: globalDualMuteKey)
+        privacy = defaults.bool(forKey: "privacyEnabled")
+        dualMuteUIDs = Set(defaults.stringArray(forKey: dualMuteKey) ?? []).intersection(manualSelection.uids)
         var settings = Journal()
-        settings.selectedUIDs = selection.uids
-        settings.dualMuteUIDs = globalDualMute ? settings.selectedUIDs : dualMuteUIDs
+        settings.selectedUIDs = manualSelection.uids
+        settings.dualMuteUIDs = privacy || normalDualMute ? settings.selectedUIDs : dualMuteUIDs
         settings.enabled = !defaults.bool(forKey: "disabled")
         settings.blocked = defaults.bool(forKey: "blocked")
-        privacy = defaults.bool(forKey: "privacyEnabled")
         settings.privacyEnabled = privacy
         log = try RecoveryLog(url: folder.appendingPathComponent("recovery.json"), migration: settings)
+        if privacy || defaults.bool(forKey: controlAllKey) {
+            // Preserve ownership after an interruption even if a mic is still offline.
+            var names = manualSelection.names
+            for (uid, device) in log.journal.devices where device.disposition == .controlled && names[uid] == nil {
+                names[uid] = uid
+            }
+            allInputs = Selection(names: names)
+        }
         blocked = settings.blocked || log.journal.blocked
         if blocked { defaults.set(true, forKey: "blocked") }
         let interrupted = settings.enabled && ProtectionPolicy.interrupted(log.journal)
@@ -151,15 +170,21 @@ public final class AudioSession {
         }
     }
 
-    func setPrivacy(_ enabled: Bool) {
+    func enablePrivacy(onLive: @escaping ([InputDevice]) -> Void) {
         let generation = invalidateAdmission()
         queue.async { [self] in
             appliedGeneration = generation
-            guard !stopped, enabled != privacy else { return }
-            privacy = enabled
-            if enabled { sessionID = UUID() }
+            guard !stopped, !privacy, !recovering, prepared == nil else { return }
+            privacy = true
+            sessionID = UUID()
+            // Preserve current Live grants. Newly enrolled devices have no grant.
+            if allInputs == nil { allInputs = manualSelection }
             grants.cancelReconnect()
             audit()
+            // The main thread may still be waiting for a queued open or mute.
+            guard let last else { return }
+            let live = last.inventory.devices.filter { last.deviceStates[$0.uid] == .live }
+            if !live.isEmpty { DispatchQueue.main.async { onLive(live) } }
         }
     }
 
@@ -175,9 +200,9 @@ public final class AudioSession {
         let generation = invalidateAdmission()
         queue.async { [self] in
             appliedGeneration = generation
-            guard !stopped, !recovering, let inventory = last?.inventory else { return }
+            guard !stopped, !recovering, allInputs == nil, let inventory = last?.inventory else { return }
             guard controlled || (target != .blocked && !inventory.devices.contains { $0.uid == uid }) else { return }
-            selection.set(uid, controlled: controlled, in: inventory)
+            manualSelection.set(uid, controlled: controlled, in: inventory)
             if controlled && target == .live { target = .muted; grants.clear() }
             saveSelection()
             audit()
@@ -185,15 +210,27 @@ public final class AudioSession {
     }
 
     private func saveSelection() {
-        defaults.set(selection.names, forKey: selectionKey)
-        dualMuteUIDs.formIntersection(selection.uids)
+        defaults.set(manualSelection.names, forKey: selectionKey)
+        dualMuteUIDs.formIntersection(manualSelection.uids)
         defaults.set(dualMuteUIDs.sorted(), forKey: dualMuteKey)
+    }
+
+    func controlAllInputs() {
+        let generation = invalidateAdmission()
+        queue.async { [self] in
+            appliedGeneration = generation
+            guard !stopped, !recovering, !privacy, prepared == nil, allInputs == nil else { return }
+            allInputs = manualSelection
+            defaults.set(true, forKey: controlAllKey)
+            if target == .live { target = .muted; grants.clear() }
+            audit()
+        }
     }
 
     public func setGlobalDualMute(_ enabled: Bool) {
         queue.async { [self] in
-            guard !stopped, globalDualMute != enabled else { return }
-            globalDualMute = enabled
+            guard !stopped, !privacy, normalDualMute != enabled else { return }
+            normalDualMute = enabled
             defaults.set(enabled, forKey: globalDualMuteKey)
             audit()
         }
@@ -201,7 +238,7 @@ public final class AudioSession {
 
     public func setDualMute(_ uid: String, _ enabled: Bool) {
         queue.async { [self] in
-            guard !stopped, !globalDualMute, selection.uids.contains(uid) else { return }
+            guard !stopped, allInputs == nil, !globalDualMute, manualSelection.uids.contains(uid) else { return }
             if enabled { dualMuteUIDs.insert(uid) } else { dualMuteUIDs.remove(uid) }
             defaults.set(dualMuteUIDs.sorted(), forKey: dualMuteKey)
             audit()
@@ -254,15 +291,18 @@ public final class AudioSession {
         let generation = appliedGeneration
         var result = Snapshot()
         let inputs = hardware.inventory()
+        allInputs?.includeControllableInputs(in: inputs)
         let selected = target == .restore ? [] : selection.uids
         result.inventory = inputs
+        result.controlAllInputs = allInputs != nil
         result.selection = selection
         result.requestID = requestID
         result.globalDualMute = globalDualMute
         result.dualMuteUIDs = dualMuteUIDs
         result.restoreIssues = issues
+        // The helper cannot act on devices waiting for explicit restoration.
         let protect = ProtectionPolicy.shouldRunWatchdog(privacy: privacy, enabled: target != .restore,
-                                                           selected: selection.uids)
+                                                         selected: selected.subtracting(log.journal.waiting))
         do {
             try persist(ending == nil ? lifecycle : .preservingMute, reason: ending)
             if ending == nil { watchdog?.protect(protect ? sessionID : nil) }
@@ -271,7 +311,12 @@ public final class AudioSession {
             observer.watch(inputs, selectedUIDs: selected.union(waiting))
             grants.observe(inputs, eligible: eligible, now: clock())
             if privacy { grants.cancelReconnect() }
-            if let open { grants.open(open, selected: eligible) }
+            if let open {
+                // A newly discovered input must not inherit an earlier Live request,
+                // even if it disconnects and returns as the default input.
+                let members = manualSelection.uids.union(open.keys).intersection(eligible)
+                grants.open(open, selected: members)
+            }
             if target == .live && grants.live.isEmpty { target = .muted }
             result.connections = grants.connections
             var targets = Dictionary(uniqueKeysWithValues: selected.union(waiting).map {
@@ -330,28 +375,58 @@ public final class AudioSession {
         if let publish { DispatchQueue.main.async { [result] in publish(result) } }
     }
 
-    /// Revoke only this UID before presenting confirmation. Cancellation leaves
-    /// its selection in place and its Live permission revoked.
-    func prepareDeselect(_ uid: String) -> InputDevice? {
+    /// Mute the inputs being removed before asking. Only these connected
+    /// devices can be restored, even if the inventory changes during the alert.
+    func prepareDeselect(_ change: Deselection) -> [InputDevice]? {
         let generation = invalidateAdmission()
         return queue.sync {
             appliedGeneration = generation
-            guard !stopped, !recovering, target != .blocked, selection.uids.contains(uid) else { return nil }
-            prepared = uid
-            grants.revoke(uid)
+            guard !stopped, !recovering, target != .blocked, prepared == nil else { return nil }
+            let removing: Set<String>
+            switch change {
+            case .input(let uid):
+                guard allInputs == nil, manualSelection.uids.contains(uid), !log.journal.waiting.contains(uid) else { return nil }
+                removing = [uid]
+            case .automaticInputs:
+                guard !privacy, let allInputs else { return nil }
+                removing = allInputs.uids.subtracting(manualSelection.uids)
+            case .leavePrivacy:
+                guard privacy, let allInputs else { return nil }
+                removing = defaults.bool(forKey: controlAllKey) ? [] : allInputs.uids.subtracting(manualSelection.uids)
+            }
+            prepared = (change, [:])
+            for uid in removing { grants.revoke(uid) }
             audit()
-            return last?.inventory.devices.first { $0.uid == uid }
+            prepared?.connections = grants.connections
+            return last?.inventory.devices.filter {
+                removing.contains($0.uid) && log.journal.devices[$0.uid]?.disposition == .controlled
+            } ?? []
         }
     }
 
-    func finishDeselect(_ uid: String, confirmed: InputDevice?, offline: Bool) {
+    func finishDeselect(_ change: Deselection, confirmed: [InputDevice]?) {
         queue.async { [self] in
-            guard !stopped, prepared == uid else { return }
+            guard !stopped, let pending = prepared, pending.change == change else { return }
             prepared = nil
-            guard !recovering, target != .blocked, confirmed != nil || offline else { audit(); return }
-            selection.set(uid, controlled: false, in: last?.inventory ?? Inventory(devices: []))
-            saveSelection()
-            if let confirmed { restoreDevices([confirmed], reason: nil) }
+            guard !recovering, target != .blocked, let confirmed else { audit(); return }
+            switch change {
+            case .input(let uid):
+                manualSelection.set(uid, controlled: false, in: last?.inventory ?? Inventory(devices: []))
+                saveSelection()
+            case .automaticInputs:
+                allInputs = nil
+                defaults.set(false, forKey: controlAllKey)
+            case .leavePrivacy:
+                privacy = false
+                grants.cancelReconnect()
+                if !defaults.bool(forKey: controlAllKey) { allInputs = nil }
+            }
+            // A mic can reconnect with the same Core Audio object during the alert.
+            let connected = confirmed.filter { device in
+                guard let token = pending.connections[device.uid] else { return false }
+                return grants.connections[device.uid] == token
+            }
+            if !connected.isEmpty { restoreDevices(connected, reason: nil) }
             audit()
         }
     }
@@ -360,7 +435,8 @@ public final class AudioSession {
         queue.async { [self] in
             guard !stopped, !recovering, target != .blocked, log.journal.waiting.contains(device.uid) else { return }
             if target != .restore {
-                selection.set(device.uid, controlled: false, in: last?.inventory ?? Inventory(devices: []))
+                guard allInputs == nil else { return }
+                manualSelection.set(device.uid, controlled: false, in: last?.inventory ?? Inventory(devices: []))
                 saveSelection()
             }
             restoreDevices([device], reason: nil)

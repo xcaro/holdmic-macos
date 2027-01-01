@@ -37,6 +37,7 @@ public final class SessionCoordinator: ObservableObject {
     @Published public private(set) var recovering: Bool
     private var requestID: UInt64 = 0
     private var pressConnections: [String: UUID] = [:]
+    private var selectionBeforePrivacy: Set<String>?
     private var confirming = false
     private var stopped = false
 
@@ -46,6 +47,12 @@ public final class SessionCoordinator: ObservableObject {
         return presentation.indicator
     }
     public var enabled: Bool { machine.intent != .disabled }
+    // Privacy can expand an existing Live group. Keep the new inputs muted
+    // through repeated Go Live commands and shortcut presses until a mute.
+    public var needsMuteBeforeLive: Bool {
+        guard let selectionBeforePrivacy else { return false }
+        return snapshot.connections.keys.contains { !selectionBeforePrivacy.contains($0) }
+    }
     public var shortcutStatus: String {
         if !enabled { return "Disabled" }
         if machine.intent == .blocked { return "Blocked · Unblock to use the shortcut" }
@@ -121,6 +128,7 @@ public final class SessionCoordinator: ObservableObject {
             guard !recovering, !confirming else { return }
         }
         switch event {
+        case .open where needsMuteBeforeLive: return
         case .down, .soloDown, .open:
             guard !snapshot.connections.isEmpty else { return }
         default: break
@@ -133,7 +141,7 @@ public final class SessionCoordinator: ObservableObject {
         if case .open = event {
             explicitOpen = next.target == .live
         } else {
-            explicitOpen = newPress && next.target == .live && snapshot.mixedSummary != nil
+            explicitOpen = newPress && next.target == .live && snapshot.mixedSummary != nil && !needsMuteBeforeLive
         }
         if newPress || explicitOpen || (next.target == .live && machine.target != .live) {
             if let issue = keys.sessionIssue {
@@ -148,6 +156,7 @@ public final class SessionCoordinator: ObservableObject {
         if next.pressedAt == nil { pressConnections = [:] }
         let old = machine
         machine = next
+        if next.target != .live { selectionBeforePrivacy = nil }
         keys.held = next.pressedAt != nil
         if old.target != next.target || explicitOpen {
             requestID &+= 1
@@ -201,21 +210,28 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     public func canToggle(selected: Bool, available: Bool) -> Bool {
-        !recovering && !confirming && ProtectionPolicy.canToggle(selected: selected, available: available, intent: machine.intent)
+        !privacyEnabled && !snapshot.controlAllInputs && !recovering && !confirming &&
+            ProtectionPolicy.canToggle(selected: selected, available: available, intent: machine.intent)
+    }
+
+    public var canToggleAllInputs: Bool {
+        !privacyEnabled && !recovering && !confirming && !stopped && !(snapshot.controlAllInputs && machine.intent == .blocked)
+    }
+
+    public func setControlAllInputs(_ value: Bool, confirm: ([InputDevice]) -> Bool) {
+        guard canToggleAllInputs, value != snapshot.controlAllInputs else { return }
+        if value {
+            if machine.target == .live || machine.pressedAt != nil { send(.configure(machine.mode)) }
+            audio.controlAllInputs()
+        } else {
+            deselect(.automaticInputs, confirm: confirm)
+        }
     }
 
     public func setControlled(_ uid: String, _ controlled: Bool, confirm: () -> Bool) {
-        guard !recovering, !confirming, !stopped else { return }
+        guard !privacyEnabled, !snapshot.controlAllInputs, !recovering, !confirming, !stopped else { return }
         if !controlled {
-            guard machine.intent != .blocked else { return }
-            confirming = true
-            refreshKeys()
-            if machine.pressedAt != nil { send(.interrupted) }
-            let device = audio.prepareDeselect(uid)
-            let accepted = device != nil && (!enabled || confirm())
-            audio.finishDeselect(uid, confirmed: accepted ? device : nil, offline: device == nil)
-            confirming = false
-            refreshKeys()
+            deselect(.input(uid)) { _ in confirm() }
             return
         }
         // Adding a mic should never unmute it as a side effect of checking a box.
@@ -223,7 +239,27 @@ public final class SessionCoordinator: ObservableObject {
         audio.setControlled(uid, controlled)
     }
 
+    @discardableResult
+    private func deselect(_ change: AudioSession.Deselection, confirm: ([InputDevice]) -> Bool) -> Bool {
+        guard machine.intent != .blocked, let devices = audio.prepareDeselect(change) else { return false }
+        if devices.isEmpty || !enabled {
+            audio.finishDeselect(change, confirmed: [])
+            return true
+        }
+        confirming = true
+        refreshKeys()
+        defer {
+            confirming = false
+            refreshKeys()
+        }
+        if machine.pressedAt != nil { send(.interrupted) }
+        let accepted = confirm(devices)
+        audio.finishDeselect(change, confirmed: accepted ? devices : nil)
+        return accepted
+    }
+
     public func setGlobalDualMute(_ enabled: Bool) {
+        guard !privacyEnabled else { return }
         audio.setGlobalDualMute(enabled)
     }
 
@@ -262,17 +298,36 @@ public final class SessionCoordinator: ObservableObject {
         if paused { send(.interrupted) }
     }
 
+    public var canRestore: Bool {
+        !recovering && !confirming && machine.target != .blocked && (!enabled || (!privacyEnabled && !snapshot.controlAllInputs))
+    }
+
     public func restoreWaiting(_ uid: String) {
-        guard !recovering, !confirming, machine.target != .blocked, snapshot.waiting.contains(uid),
+        guard canRestore, snapshot.waiting.contains(uid),
               let device = snapshot.inventory.devices.first(where: { $0.uid == uid }) else { return }
         audio.restoreWaiting(device)
     }
 
-    public func setPrivacy(_ enabled: Bool) {
-        guard privacyEnabled != enabled, !recovering, !stopped else { return }
+    public var canTogglePrivacy: Bool {
+        !recovering && !confirming && !stopped && !(privacyEnabled && machine.intent == .blocked)
+    }
+
+    public func setPrivacy(_ enabled: Bool, confirm: ([InputDevice]) -> Bool = { _ in false },
+                           muteIfLive: @escaping ([InputDevice]) -> Bool = { _ in false }) {
+        guard privacyEnabled != enabled, canTogglePrivacy else { return }
+        if enabled {
+            if machine.target == .live { selectionBeforePrivacy = snapshot.selection.uids }
+            audio.enablePrivacy { [weak self, requestID] live in
+                guard let self, !self.stopped, self.privacyEnabled, self.requestID == requestID else { return }
+                if muteIfLive(live) { self.send(.mute) }
+            }
+        } else if !deselect(.leavePrivacy, confirm: confirm) {
+            return
+        } else {
+            selectionBeforePrivacy = nil
+        }
         privacyEnabled = enabled
         defaults.set(enabled, forKey: "privacyEnabled")
-        audio.setPrivacy(enabled)
         changed()
     }
 
@@ -290,6 +345,7 @@ public final class SessionCoordinator: ObservableObject {
     public func disableAndRestore() {
         guard enabled && !stopped else { return }
         recovering = false
+        selectionBeforePrivacy = nil
         machine = TalkMachine(mode: machine.mode, enabled: false)
         keys.held = false
         pressConnections = [:]

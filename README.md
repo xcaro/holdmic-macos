@@ -36,6 +36,8 @@ open dist/HoldMic.app
 The first time you open Settings after launch, HoldMic shows **Controls** if you have selected mics and **Microphones** otherwise. Click the microphone status at the top of any tab to open **Microphones**.
 
 1. **Select your microphones.** In the HoldMic menu or **Settings… → Microphones**, select one or more mics. They share a shortcut and mode. Adding a mic while **Live** sends a mute request to the whole group. Deselecting a connected mic mutes it first and asks before restoring its original settings. Cancel keeps it muted and selected. Offline deselection keeps its originals. On reconnect choose **Restore** when ready, even while Disabled.
+
+   Turn on **Control all microphones** in **Settings… → Microphones** to include every mic that HoldMic can mute. When HoldMic is enabled, turning on the switch mutes the group and mics you connect later start muted. The same shortcut and mode apply, and the individual checkboxes are locked. Turn the switch off to return to your saved choices. HoldMic asks before restoring any additional connected mics because this can unmute them. Unblock before changing the group. While HoldMic is enabled, turn off the switch before using **Restore** for a mic awaiting restoration.
 2. **Grant Input Monitoring access.** Choose **Enable Input Monitoring…** from the HoldMic menu, or click **Request Access** under **Settings… → Controls → Input Monitoring**. Turn on HoldMic in **System Settings → Privacy & Security → Input Monitoring**. Quit and reopen HoldMic if macOS asks. If access is already on but you see **Limited access** or **Shortcut unavailable** after a rebuild, quit HoldMic, remove its old entry from Input Monitoring, add the current `dist/HoldMic.app`, enable it, and reopen the app. HoldMic does not need to open a microphone recording stream.
 3. **Choose a shortcut.** For **F5**, go to **Settings… → Controls → Global shortcut → F keys → F5**. You can also select **Right Option** or **Fn / Globe**, or click **Record…** to capture a single key or a key combination. Press Esc to cancel recording. If your keyboard uses the function row for system actions, hold Fn to send the F key. HoldMic leaves your macOS function key settings unchanged.
 4. **Choose a mode.** Go to **Settings… → Controls → Mode**. HoldMic requests mute when you enable it or change modes. Use **Go Live** to keep the mics open without holding a key.
@@ -49,7 +51,7 @@ The first time you open Settings after launch, HoldMic shows **Controls** if you
 
 Dual mute uses the microphone's mute control and sets its gain to zero when supported. **Block** always requests both. For ordinary muting, go to **Settings… → Microphones** and turn on **Use dual mute every time** under each mic that needs it.
 
-Turn on **Use dual mute for all selected microphones** to cover the whole group, including mics you select later. The individual checkboxes stay locked and show your saved choices. Turn the switch off to use those choices again.
+Turn on **Use dual mute for all selected microphones** to cover the whole group, including mics you select later. HoldMic checks and locks the dual mute box for each selected mic. Turn the switch off to bring back your saved choices. With Privacy Mode off, this switch and **Control all microphones** work independently.
 
 - **Dual muted** means HoldMic has confirmed both mute and zero gain across all channels.
 - If a mic supports only one method, HoldMic uses it and shows **Muted** once confirmed.
@@ -155,7 +157,11 @@ Unit tests use simulated devices for writes. The Core Audio integration test onl
 
 ## Privacy & Safety
 
-Turn on **Settings → General → Keep microphones muted after interruptions** for best-effort protection. The switch defaults to off. It leaves Launch at Login and the current microphone state unchanged. With Privacy on, returning devices stay muted until a fresh user action. System termination preserves mute and originals. **Disable and Restore** and **Quit and Restore** can still open the microphone.
+Turn on **Privacy Mode** in **Settings… → General** to keep **Control all microphones** and **Use dual mute for all selected microphones** on and locked. If any mics are live when you turn it on, HoldMic lists them in a warning. Choose **OK** to keep those mics live or **Mute All** to mute the group. Both choices leave Privacy Mode on. Newly added and returning mics start muted. Mute the group and go live again to open the whole group.
+
+Turn off Privacy Mode to return to your saved switches and individual microphone choices. HoldMic asks once before restoring any additional connected mics, which can unmute them. Unblock before turning off Privacy Mode.
+
+Privacy Mode is off by default and works independently of Launch at Login. Its best-effort protection preserves mute and the original settings after system termination. **Disable and Restore** and **Quit and Restore** can still open the microphone.
 
 An embedded helper runs only while Privacy and HoldMic are enabled with at least one selected input, including while Blocked or temporarily disconnected. It can request mute and zero gain after a crash. It never restarts HoldMic. macOS may terminate both processes, and some devices reset before HoldMic opens again. If protection becomes unavailable, controls keep working. After three automatic retries, choose **Retry** under General or **Retry Crash Protection** in the menu.
 
