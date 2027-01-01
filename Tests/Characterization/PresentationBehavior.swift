@@ -22,4 +22,52 @@ func presentationBehavior() {
         p.update(machine: m, snapshot: s, now: 3)
         try check(p.indicator == .error && p.feedback?.state == .error)
     }
+    test("U02 Always show keeps the HUD visible without creating sound cues") { f in
+        let m = try f.launch(selected: [:])
+        try check(!m.alwaysShowHUD && m.hudFeedback == nil)
+        m.alwaysShowHUD = true
+        try check(m.hudFeedback?.state == .idle && m.hudFeedback?.persistent == true)
+        try check(m.presentation.feedback == nil)
+        m.setControlled(m.snapshot.microphones[0], true)
+        f.flush()
+        try check(m.hudFeedback?.state == .muted && m.hudFeedback?.persistent == true)
+        try check(m.presentation.feedback?.persistent == false)
+        m.send(.open)
+        f.flush()
+        try check(m.hudFeedback?.state == .live && m.hudFeedback?.persistent == true)
+        m.send(.block)
+        f.flush()
+        try check(m.hudFeedback?.state == .blocked && m.hudFeedback?.persistent == true)
+        f.flush(empty)
+        try check(m.hudFeedback?.state == .noDevice && m.hudFeedback?.persistent == true)
+        f.flush(one)
+        m.disableAndRestore()
+        f.flush()
+        try check(m.hudFeedback?.state == .disabled && m.presentation.feedback == nil)
+        m.alwaysShowHUD = false
+        try check(m.hudFeedback == nil)
+    }
+    for saved in [false, true] {
+        test("U03 Always show preserves the saved Live preference (\(saved))") { f in
+            f.defaults.set(saved, forKey: "alwaysShowHUDWhileLive")
+            let m = try f.launch()
+            try check(m.alwaysShowHUDWhileLive == saved)
+            m.alwaysShowHUD = true
+            m.alwaysShowHUDWhileLive = !saved
+            try check(m.alwaysShowHUDWhileLive && f.defaults.bool(forKey: "alwaysShowHUDWhileLive") == saved)
+            m.showHUD = false
+            try check(m.hudFeedback == nil)
+            m.terminationReason = .userQuit
+            m.stop()
+            let next = try f.launch(selected: nil)
+            try check(next.alwaysShowHUD && next.alwaysShowHUDWhileLive && next.hudFeedback == nil)
+            next.showHUD = true
+            try check(next.hudFeedback?.persistent == true)
+            next.alwaysShowHUD = false
+            try check(next.alwaysShowHUDWhileLive == saved && next.hudFeedback?.persistent == false)
+            next.send(.open)
+            f.flush()
+            try check(next.hudFeedback?.persistent == saved)
+        }
+    }
 }

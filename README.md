@@ -89,7 +89,9 @@ Choose **Mute sound** and **Unmute sound** separately. They default to **Basso**
 
 **Show on-screen status** is on by default in **Settings… → HUD & Sound**. The heads-up display (HUD) shows **Live** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly. **Blocked** appears only after HoldMic confirms mute. If you see **Error** or **No Mic**, open the menu to check each mic. The HUD ignores clicks and never takes focus.
 
-Turn on **Always show while live** to keep the HUD visible whenever the mics are live, including in Toggle and Push to Mute modes and after choosing **Go Live** from the menu. This option is off by default. Changes take effect immediately, even if the mics are already live. Turning off **Show on-screen status** hides the HUD and preserves this preference.
+Turn on **Always show** to keep the HUD visible in every state, including Idle and Disabled. This turns on and locks **Always show while live**. Turn off **Always show** to restore your previous choice.
+
+**Always show while live** keeps the HUD visible whenever the mics are live, including in Toggle and Push to Mute modes and after choosing **Go Live** from the menu. Both options default to off. Changes take effect immediately and persist across launches. Turning off **Show on-screen status** hides the HUD and preserves both preferences.
 
 The HUD uses the same icon style, symbol, and Live animation as the menu bar. Colors adapt to the background. If one mic is open and another has an error, both icons stay **Live** and HUDs with text show **Live · Error**.
 

@@ -132,11 +132,30 @@ final class Model: ObservableObject {
             changed()
         }
     }
-    @Published var alwaysShowHUDWhileLive = false {
+    @Published var alwaysShowHUD = false {
         didSet {
-            defaults.set(alwaysShowHUDWhileLive, forKey: "alwaysShowHUDWhileLive")
+            defaults.set(alwaysShowHUD, forKey: "alwaysShowHUD")
             changed()
         }
+    }
+    @Published private var savedAlwaysShowHUDWhileLive = false {
+        didSet {
+            defaults.set(savedAlwaysShowHUDWhileLive, forKey: "alwaysShowHUDWhileLive")
+            changed()
+        }
+    }
+    var alwaysShowHUDWhileLive: Bool {
+        get { alwaysShowHUD || savedAlwaysShowHUDWhileLive }
+        set {
+            guard !alwaysShowHUD else { return }
+            savedAlwaysShowHUDWhileLive = newValue
+        }
+    }
+    var hudFeedback: MicrophoneFeedback? {
+        if showHUD && alwaysShowHUD {
+            return MicrophoneFeedback(persistentHUD: presentation.hudFeedback?.state ?? indicator)
+        }
+        return presentation.hudFeedback?.forHUD(enabled: showHUD, alwaysShowWhileLive: alwaysShowHUDWhileLive)
     }
     @Published var playSounds = false {
         didSet {
@@ -180,7 +199,8 @@ final class Model: ObservableObject {
         menuBarSymbol = defaults.string(forKey: "menuBarSymbol").flatMap(MenuBarSymbol.init(rawValue:)) ?? .microphone
         menuBarMotion = defaults.string(forKey: "menuBarMotion").flatMap(MenuBarMotion.init(rawValue:)) ?? .defaultMotion
         showHUD = defaults.object(forKey: "showHUD") as? Bool ?? true
-        alwaysShowHUDWhileLive = defaults.bool(forKey: "alwaysShowHUDWhileLive")
+        alwaysShowHUD = defaults.bool(forKey: "alwaysShowHUD")
+        savedAlwaysShowHUDWhileLive = defaults.bool(forKey: "alwaysShowHUDWhileLive")
         playSounds = defaults.bool(forKey: "playSounds")
         muteSound = defaults.string(forKey: "muteSound").flatMap(MicrophoneSound.init(rawValue:)) ?? .defaultMute
         unmuteSound = defaults.string(forKey: "unmuteSound").flatMap(MicrophoneSound.init(rawValue:)) ?? .defaultUnmute

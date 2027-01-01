@@ -4,6 +4,12 @@ public struct MicrophoneFeedback: Equatable {
     public let state: Indicator
     public private(set) var persistent: Bool
 
+    // The always-visible HUD can show an indicator even when there is no sound cue.
+    public init(persistentHUD state: Indicator) {
+        self.state = state
+        persistent = true
+    }
+
     public init?(machine: TalkMachine, confirmedTarget: Target, audio: AudioState) {
         guard machine.target == confirmedTarget else { return nil }
         switch Indicator(intent: machine.intent, observed: audio) {

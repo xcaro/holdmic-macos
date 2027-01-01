@@ -122,9 +122,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func updateHUD() {
-        let hudFeedback = model.presentation.hudFeedback?.forHUD(
-            enabled: model.showHUD, alwaysShowWhileLive: model.alwaysShowHUDWhileLive)
-        hud.update(hudFeedback, indicator: model.indicator, style: model.hudStyle,
+        hud.update(model.hudFeedback, indicator: model.indicator, style: model.hudStyle,
                    layout: model.hudLayout, icon: icon)
     }
 
