@@ -1,8 +1,30 @@
 import Foundation
+import Combine
 import HoldMicCore
 import HoldMicMac
 
 func compatibilityBehavior() {
+    test("C10 watchdog status publisher only reports the current session") { f in
+        f.defaults.set(["a": "A"], forKey: "controlledInputs")
+        try f.prepareSession()
+        let session = try SessionCoordinator(folder: f.folder, defaults: f.defaults, session: f.audio,
+                                             keys: f.keys, clock: f.clock.read, automatic: false, watchdog: f.watchdog)
+        var statuses = [WatchdogStatus]()
+        let subscription = session.$watchdogStatus.sink { statuses.append($0) }
+        defer { subscription.cancel() }
+        f.flush()
+        session.setPrivacy(true)
+        f.flush()
+        try check(statuses.last == .armed)
+        session.setPrivacy(false)
+        try check(statuses.last == .off)
+        statuses = []
+        f.flush()
+        f.helper.fail = true
+        session.setPrivacy(true)
+        f.flush()
+        try check(!statuses.contains(.armed) && statuses.last == .retrying)
+    }
     test("C09 explicit per-device targets still work without a separate selection") { f in
         let engine = try f.engine()
         let state = engine.reconcile(both, targets: ["a": .muted, "b": .blocked], restoring: [],
