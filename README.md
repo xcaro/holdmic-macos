@@ -169,7 +169,9 @@ Turn off Privacy Mode to return to your saved switches and individual microphone
 
 Privacy Mode is off by default and works independently of Launch at Login. Its best-effort protection preserves mute and the original settings after system termination. **Disable and Restore** and **Quit and Restore** can still open the microphone.
 
-An embedded helper runs only while Privacy and HoldMic are enabled with at least one selected input that is not waiting for restore. A blocked or temporarily disconnected input still qualifies. If every selected mic is waiting for restore, the helper stays off. After a crash it can only request mute and zero gain on selected mics outside the restore queue. It never restarts HoldMic. macOS may terminate both processes, and some devices reset before HoldMic opens again. If protection becomes unavailable, controls keep working. After three automatic retries, choose **Retry** under General or **Retry Crash Protection** in the menu.
+An embedded helper runs only while Privacy and HoldMic are enabled with at least one selected input that is not waiting for restore. A blocked or temporarily disconnected input still qualifies. If every selected mic is waiting for restore, the helper stays off. After a crash it can only request mute and zero gain on selected mics outside the restore queue. It never restarts HoldMic. macOS may terminate both processes, and some devices reset before HoldMic opens again.
+
+If the helper fails to start or stops running, microphone controls keep working. HoldMic retries after 0.5, 2 and 5 seconds. Each successful handshake resets the retry count. If all three retries fail, choose **Retry** under General or **Retry Crash Protection** in the menu.
 
 On launch after interruption, Privacy checks mute and reports the result in the menu. Default mode asks you to continue or restore and disable. If the system ends the session before you choose, HoldMic keeps the decision pending and asks again on the next launch. The shortcut stays off until then.
 
