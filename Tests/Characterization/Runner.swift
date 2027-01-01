@@ -27,6 +27,7 @@ func test(_ id: String, _ body: @MainActor (Fixture) throws -> Void) {
 @main enum Runner {
     @MainActor
     static func main() {
+        concurrencyBehavior()
         microphoneBehavior()
         recoveryBehavior()
         shortcutBehavior()
