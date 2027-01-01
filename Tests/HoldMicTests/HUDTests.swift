@@ -210,6 +210,23 @@ final class HUDTests: XCTestCase {
     }
 
     @MainActor
+    func testClassicHUDIconSitsDirectlyOnTheCapsule() throws {
+        for style in [HUDStyle.flat, .frostedGlass] {
+            let hud = HUDLabel(state: .idle, style: style, preview: true)
+                .background(Color.indigo)
+            let renderer = ImageRenderer(content: hud)
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            // Compare the margin inside the icon frame with the gap before the title.
+            func background(at x: Int) throws -> CGFloat {
+                let color = bitmap.colorAt(x: x * 2, y: bitmap.pixelsHigh / 2)
+                return try XCTUnwrap(color?.usingColorSpace(.genericGray)).whiteComponent
+            }
+            XCTAssertEqual(try background(at: 10), try background(at: 44), accuracy: 0.01, style.title)
+        }
+    }
+
+    @MainActor
     func testLiveMicRetainsTheErrorWarningForAnotherInput() throws {
         let hud = HUDLabel(state: .live, style: .flat, icon: MenuBarIcon(style: .badge),
                            feedback: .error, preview: true)
