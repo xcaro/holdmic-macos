@@ -63,7 +63,7 @@ public enum JournalError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .load: return "HoldMic couldn’t safely load microphone recovery data."
+        case .load: return "HoldMic can’t verify microphone recovery data. Microphones may be open."
         case .save: return "HoldMic couldn’t save the original microphone settings."
         case .incompatible: return "Microphone channels or controls changed. Original settings saved."
         }
@@ -72,6 +72,7 @@ public enum JournalError: LocalizedError {
 
 protocol RecoveryStore: AnyObject {
     var entries: Originals { get }
+    func verifyFile() throws
     func validate(_ device: InputDevice) throws
     func save(_ records: [Original]?, device: InputDevice) throws
 }
@@ -80,6 +81,7 @@ protocol RecoveryStore: AnyObject {
 /// it in memory. A failed write or flush leaves the previous file intact.
 public final class RecoveryLog: RecoveryStore {
     private let url: URL
+    private var committedData: Data?
     public private(set) var journal: Journal
     var entries: Originals { journal.devices.mapValues(\.originals) }
     var beforeRename: (() throws -> Void)?
@@ -94,6 +96,7 @@ public final class RecoveryLog: RecoveryStore {
             return
         } catch { throw JournalError.load }
 
+        committedData = data
         let decoder = JSONDecoder()
         if let v2 = try? decoder.decode(Journal.self, from: data) {
             try v2.validate()
@@ -116,10 +119,21 @@ public final class RecoveryLog: RecoveryStore {
         }
     }
 
+    // Under session.lock the bytes must remain exactly as loaded or committed.
+    // A matching in-memory journal alone cannot authorize a device write.
+    func verifyFile() throws {
+        do {
+            guard try Data(contentsOf: url) == committedData else { throw JournalError.load }
+        } catch CocoaError.fileReadNoSuchFile where committedData == nil {
+            return
+        } catch { throw JournalError.load }
+    }
+
     public func update(_ change: (inout Journal) -> Void) throws {
         var next = journal
         change(&next)
-        if next != journal { try commit(next) }
+        if next == journal { try verifyFile() }
+        else { try commit(next) }
     }
 
     private func commit(_ proposed: Journal) throws {
@@ -128,8 +142,13 @@ public final class RecoveryLog: RecoveryStore {
         try next.validate()
         do {
             let data = try JSONEncoder().encode(next)
-            try AtomicFile.replace(url, with: data, beforeRename: beforeRename)
-        } catch { throw JournalError.save }
+            try AtomicFile.replace(url, with: data) { [self] in
+                try beforeRename?()
+                try verifyFile()
+            }
+            committedData = data
+        } catch JournalError.load { throw JournalError.load }
+        catch { throw JournalError.save }
         journal = next
     }
 

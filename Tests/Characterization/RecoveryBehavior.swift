@@ -2,6 +2,44 @@ import Foundation
 @testable import HoldMicCore
 
 func recoveryBehavior() {
+    for privacy in [false, true] {
+        test("A2 corrupt active journal blocks every write, privacy=\(privacy)") { f in
+            f.defaults.set(privacy, forKey: "privacyEnabled")
+            f.io.inputs = both
+            let m = try f.launch(selected: ["a": "A", "b": "B"])
+            f.io.writes = []
+            let broken = Data("{broken".utf8)
+            try broken.write(to: f.file)
+            f.flush(both)
+            try check(m.indicator == .error && m.menuPrivacyStatus != .protected)
+            guard case .error(let reasons) = m.snapshot.audio else { throw Failure("no warning") }
+            try check(reasons.joined().contains("may be open"))
+            m.send(.open)
+            f.flush()
+            f.io.levels["b"] = [mute: 0, gain: 0.65]
+            m.send(.block)
+            f.flush()
+            m.disableAndRestore()
+            f.flush()
+            m.terminationReason = .userQuit
+            m.stop()
+            try check(f.io.writes.isEmpty)
+            try check(try Data(contentsOf: f.file) == broken)
+        }
+    }
+    test("A2 corruption after reading a control also prevents an open") { f in
+        let m = try f.launch()
+        f.io.writes = []
+        let broken = Data("{broken".utf8)
+        var changed = false
+        f.io.beforeRead = { [file = f.file] _, _ in
+            if !changed { changed = (try? broken.write(to: file)) != nil }
+        }
+        m.send(.open)
+        f.flush()
+        try check(changed && f.io.writes.isEmpty && m.indicator == .error)
+        try check(try Data(contentsOf: f.file) == broken)
+    }
     test("R01 originals durable before HAL, second audit releases") { f in
         let s = try f.engine()
         var observed = false

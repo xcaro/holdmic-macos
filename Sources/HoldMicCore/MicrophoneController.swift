@@ -110,6 +110,7 @@ final class MicrophoneController {
             try capture(device, before, plan: plan)
             var rejected = false
             for key in plan where force || before.values[key] != key.silent {
+                try log.verifyFile()
                 do {
                     try io.write(key.silent, to: key, on: device)
                     lastWrite[uid] = now
@@ -154,6 +155,7 @@ final class MicrophoneController {
                 if before.values[key] != value { failures.append("Cannot restore \(key.kind)") }
                 continue
             }
+            try log.verifyFile()
             do {
                 try io.write(value, to: key, on: device)
                 lastWrite[device.uid] = now

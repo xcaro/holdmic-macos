@@ -355,6 +355,16 @@ public final class AudioSession {
             result.dualMutedUIDs = silencer.dualMutedUIDs
             result.deviceStates = silencer.deviceStates
             try log.recordReadback(result.deviceStates)
+        } catch JournalError.load {
+            // Even emergency mute is forbidden when the journal is untrusted.
+            watchdog?.protect(nil)
+            grants.clear()
+            if target == .live { target = .muted }
+            result.connections = [:]
+            result.deviceStates = [:]
+            result.dualMutedUIDs = []
+            result.awaitingReadback = false
+            result.audio = .error([JournalError.load.localizedDescription])
         } catch {
             if !protect { watchdog?.protect(nil) }
             grants.clear()
