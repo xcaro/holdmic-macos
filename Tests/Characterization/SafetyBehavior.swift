@@ -16,6 +16,33 @@ private func twoLive(_ f: Fixture) throws -> Model {
 }
 
 func safetyBehavior() {
+    test("A7 waiting B is muted but cannot confirm Block for offline A") { f in
+        f.io.inputs = both
+        let m = try f.launch(selected: ["a": "A", "b": "B"])
+        f.flush(one)
+        m.setControlled(m.snapshot.microphones[1], false)
+        f.flush(Inventory(devices: [b]))
+        m.send(.block)
+        f.flush()
+        try check(m.snapshot.waiting == ["b"] && m.snapshot.deviceStates["b"] == .muted)
+        try check(m.indicator == .noDevice && m.hudFeedback?.state != .blocked)
+        m.send(.unblock)
+        f.flush(both)
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.audio == .live && m.snapshot.mixedSummary == nil)
+        try check(m.snapshot.selectionSummary == "A" && f.io.levels["b"]?[mute] == 1)
+    }
+    test("A7 waiting input alone leaves an empty group idle and still reports errors") { f in
+        let m = try f.launch()
+        f.flush(empty)
+        m.setControlled(m.snapshot.microphones[0], false)
+        f.flush(one)
+        try check(m.indicator == .idle && m.snapshot.waiting == ["a"])
+        f.io.unreadable = [mute, gain]
+        f.flush(one)
+        try check(m.indicator == .error)
+    }
     test("A6 a shortcut cannot open a returning input before its first verified mute") { f in
         let m = try f.launch()
         f.flush(empty)
