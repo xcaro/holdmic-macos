@@ -6,7 +6,13 @@ public final class SessionCoordinator: ObservableObject {
     private let audio: AudioSession
     private let keys: ShortcutSource
     private let watchdog: WatchdogController
-    @Published public private(set) var watchdogStatus = WatchdogStatus.off
+    private var protectionStart: UInt64 = 0
+    @Published private var watchdogReport: (session: UUID?, status: WatchdogStatus) = (nil, .off)
+    public var watchdogStatus: WatchdogStatus {
+        guard enabled, privacyEnabled, snapshot.requestID >= protectionStart,
+              let session = snapshot.watchdogSession, session == watchdogReport.session else { return .off }
+        return watchdogReport.status
+    }
     @Published public private(set) var privacyEnabled: Bool
     public var privacyRecovered: Bool { audio.privacyRecovered }
     private let defaults: UserDefaults
@@ -85,8 +91,8 @@ public final class SessionCoordinator: ObservableObject {
             delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
         }
         keys.send = { [weak self] event in self?.send(event) }
-        self.watchdog.changed = { [weak self] status in
-            self?.watchdogStatus = status
+        self.watchdog.changed = { [weak self] session, status in
+            self?.watchdogReport = (session, status)
             self?.changed()
         }
         audio.start(target: machine.target, watchdog: self.watchdog) { [weak self] result in
@@ -321,7 +327,10 @@ public final class SessionCoordinator: ObservableObject {
         guard privacyEnabled != enabled, canTogglePrivacy else { return }
         if enabled {
             if machine.target == .live { selectionBeforePrivacy = snapshot.selection.uids }
-            audio.enablePrivacy { [weak self, requestID] live in
+            // An old snapshot and an old armed callback may both be queued on main.
+            requestID &+= 1
+            protectionStart = requestID
+            audio.enablePrivacy(requestID: requestID) { [weak self, requestID] live in
                 guard let self, !self.stopped, self.privacyEnabled, self.requestID == requestID else { return }
                 if muteIfLive(live) { self.send(.mute) }
             }
@@ -355,6 +364,7 @@ public final class SessionCoordinator: ObservableObject {
         pressConnections = [:]
         defaults.set(true, forKey: "disabled")
         requestID &+= 1
+        protectionStart = requestID
         audio.disableAndRestore(requestID: requestID)
         refreshKeys()
         refreshPresentation()
