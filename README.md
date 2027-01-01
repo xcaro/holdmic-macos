@@ -91,9 +91,9 @@ Choose **Mute sound** and **Unmute sound** separately. They default to **Basso**
 
 **Show on-screen status** is on by default in **Settings… → HUD & Sound**. The heads-up display (HUD) shows **Live** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly. **Blocked** appears only after HoldMic confirms mute. Until then, **Shortcut locked** in Controls only means the shortcut cannot open the mics. If you see **Error** or **No Mic**, open the menu to check each mic. The HUD ignores clicks and never takes focus.
 
-Turn on **Always show** to keep the HUD visible in every state, including Idle and Disabled. This turns on and locks **Always show while live**. Turn off **Always show** to restore your previous choice.
+**Always visible** keeps the HUD on screen in every state, including Idle and Disabled. It turns on and locks **Stay visible while live**. Turn off **Always visible** to restore your previous choice.
 
-**Always show while live** keeps the HUD visible whenever the mics are live, including in Toggle and Push to Mute modes and after choosing **Go Live** from the menu. Both options default to off. Changes take effect immediately and persist across launches. Turning off **Show on-screen status** hides the HUD and preserves both preferences.
+**Stay visible while live** keeps the HUD on screen as long as at least one selected mic is live, including in Toggle and Push to Mute modes and after choosing **Go Live** from the menu. Both options default to off. Changes take effect immediately and persist across launches. Turning off **Show on-screen status** hides the HUD and preserves both preferences.
 
 The HUD uses the same icon style, symbol, and Live animation as the menu bar. Colors adapt to the background. If one mic is open and another has an error, both icons stay **Live** and HUDs with text show **Live · Error**.
 
@@ -157,7 +157,8 @@ Make a test call to a second device or use a playback test. Leave your calling a
 - [ ] In Standby, change mute or volume from another app and watch HoldMic reapply mute. Check that inputs without suitable controls appear dimmed. Deselect each mic and verify that its original values return. Quit and reopen HoldMic to check that it remembers the selection, even when empty.
 - [ ] Test all modes while using another app and while the menu is open. Try Right Option, Fn, and a custom key combination. Deny and then restore Input Monitoring permission. In Hybrid, tap once and confirm the mics stay live, then tap again to mute immediately. In Hybrid and Push to Talk, check that releasing after a hold respects the release delay. Try pressing again during the delay. Hold the key to check auto-repeat.
 - [ ] Block the mics, try all shortcuts, and change modes. Confirm that unblocking leaves the mics muted. Test sleep, locking from the Apple menu and with ⌃⌘Q, switching users, and unplugging the keyboard while holding the shortcut. Check the mic state when you return.
-- [ ] Keep a deselection prompt open across the release delay. Check that the remaining mic mutes on time. If one mic fails, check that the other still responds and that **Always show while live** keeps **Live · Error** visible on a HUD with text.
+- [ ] In **HUD & Sound**, turn on **Always visible**. Verify that **Stay visible while live** is indented, on and locked. Turn off **Always visible** and check that the previous choice returns.
+- [ ] Keep a deselection prompt open across the release delay. Check that the remaining mic mutes on time. If one mic fails, check that the other still responds and that **Stay visible while live** keeps **Live · Error** visible on a HUD with text.
 - [ ] Compare `mic-inspect` values before and after **Disable and Restore** and **Quit and Restore**. Include a mic with different gain levels across channels. Outside a call, interrupt HoldMic, relaunch it, verify mute before recovery, and check each restored UID after explicit confirmation.
 
 Unit tests use simulated devices for writes. The Core Audio integration test only reads the device list and registers listeners. The checklist above still requires real devices and calling apps.
