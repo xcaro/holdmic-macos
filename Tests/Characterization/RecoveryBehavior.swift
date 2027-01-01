@@ -2,6 +2,19 @@ import Foundation
 @testable import HoldMicCore
 
 func recoveryBehavior() {
+    test("A9 a failed restore takes priority over Disabled until successful retry") { f in
+        let m = try f.launch()
+        f.io.rejected = [mute]
+        m.disableAndRestore()
+        f.flush()
+        try check(!m.enabled && m.snapshot.restoreIssues.count == 1 && m.snapshot.waiting == ["a"])
+        try check(m.indicator == .error && m.snapshot.audio == .error(m.snapshot.restoreIssues))
+        f.io.rejected = []
+        m.restoreWaiting("a")
+        f.flush()
+        try check(m.snapshot.restoreIssues.isEmpty && m.snapshot.waiting.isEmpty)
+        try check(m.indicator == .disabled && f.io.levels["a"] == [mute: 0, gain: 0.75])
+    }
     test("A3 a late gain read cannot replace a missing baseline, even after restart") { f in
         f.io.unreadable = [gain]
         f.io.beforeWrite = { [weak io = f.io] in io?.levels["a"]?[gain] = 0 }
