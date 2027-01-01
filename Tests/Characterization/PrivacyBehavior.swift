@@ -3,6 +3,27 @@ import Foundation
 @testable import HoldMicMac
 
 func privacyBehavior() {
+    test("D6 Disabled still mutes a waiting input and only eligible inputs arm the helper") { f in
+        f.defaults.set(true, forKey: "privacyEnabled")
+        let m = try f.launch()
+        f.flush(empty)
+        m.disableAndRestore()
+        f.flush()
+        f.io.levels["a"] = [mute: 0, gain: 0.75]
+        f.io.writes = []
+        f.flush(one)
+        try check(!m.enabled && !f.helper.running && m.snapshot.waiting == ["a"])
+        try check(f.io.levels["a"] == [mute: 1, gain: 0])
+        m.send(.enable)
+        f.flush()
+        try check(m.snapshot.connections.isEmpty && !f.helper.running)
+        f.flush(both)
+        try check(f.helper.running && m.snapshot.waiting == ["a"] && m.menuPrivacyStatus == .on)
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.deviceStates == ["a": .muted, "b": .live])
+        try check(!f.io.writes.contains(.init("a", mute, 0)))
+    }
     test("D1 only a Privacy transition prompts and freezes the connections already Live") { f in
         f.io.inputs = both
         let m = try f.launch(selected: ["a": "A", "b": "B"])

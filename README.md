@@ -75,8 +75,8 @@ The red **Live** indicator stays steady while you hold to talk and during the re
 | Mic with sound waves or a waveform, with a red accent | **Live**. At least one selected mic is open. If some are muted, the menu shows the counts for both states. |
 | Slashed mic or waveform | Mute confirmed. The menu shows **Standby** while Push to Talk waits for a key press, or **Muted** otherwise. |
 | Amber padlock | **Blocked**. Mute is confirmed and the shortcut is locked. |
-| Gray pause symbol | **Disabled**. HoldMic has stopped controlling the mics. Restored mics may be open. Check the menu for mics waiting to reconnect. |
-| Exclamation mark inside the mic or on an orange badge | **Error**. HoldMic could not verify a mic's state or encountered a problem during restoration. Open the menu for details. |
+| Gray pause symbol | **Disabled**. The shortcut is off and restored mics may be open. HoldMic still requests mute for mics waiting for restore, including when they reconnect. |
+| Exclamation mark inside the mic or on an orange badge | **Error**. HoldMic could not verify a mic's state or encountered a problem during restoration. A restore error takes priority over Disabled. Open the menu for details. |
 | Question mark inside the mic or on a badge | **No Mic**. All selected mics are disconnected. |
 
 ## Launch at login
@@ -169,7 +169,7 @@ Turn off Privacy Mode to return to your saved switches and individual microphone
 
 Privacy Mode is off by default and works independently of Launch at Login. Its best-effort protection preserves mute and the original settings after system termination. **Disable and Restore** and **Quit and Restore** can still open the microphone.
 
-An embedded helper runs only while Privacy and HoldMic are enabled with at least one selected input, including while Blocked or temporarily disconnected. It can request mute and zero gain after a crash. It never restarts HoldMic. macOS may terminate both processes, and some devices reset before HoldMic opens again. If protection becomes unavailable, controls keep working. After three automatic retries, choose **Retry** under General or **Retry Crash Protection** in the menu.
+An embedded helper runs only while Privacy and HoldMic are enabled with at least one selected input that is not waiting for restore. A blocked or temporarily disconnected input still qualifies. If every selected mic is waiting for restore, the helper stays off. After a crash it can only request mute and zero gain on selected mics outside the restore queue. It never restarts HoldMic. macOS may terminate both processes, and some devices reset before HoldMic opens again. If protection becomes unavailable, controls keep working. After three automatic retries, choose **Retry** under General or **Retry Crash Protection** in the menu.
 
 On launch after interruption, Privacy checks mute and reports the result in the menu. Default mode asks you to continue or restore and disable. If the system ends the session before you choose, HoldMic keeps the decision pending and asks again on the next launch. The shortcut stays off until then.
 
