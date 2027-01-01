@@ -3,8 +3,35 @@ import HoldMicCore
 import os
 @testable import HoldMicMac
 
+private final class Listener: InventoryObserver {
+    let removed: () -> Void
+    init(removed: @escaping () -> Void) { self.removed = removed }
+    func watch(_ inventory: Inventory, selectedUIDs: Set<String>) {}
+    deinit { removed() }
+}
+
 @MainActor
 func concurrencyBehavior() {
+    for stop in [true, false] {
+        test("Audio releases the inventory listener off main, explicit stop = \(stop)") { f in
+            let removed = DispatchSemaphore(value: 0)
+            let onMain = OSAllocatedUnfairLock(initialState: true)
+            var audio: AudioSession? = try AudioSession(
+                folder: f.folder, defaults: f.defaults, hardware: f.io, observe: { queue, _ in
+                    Listener {
+                        dispatchPrecondition(condition: .onQueue(queue))
+                        onMain.withLock { $0 = Thread.isMainThread }
+                        removed.signal()
+                    }
+                }, automatic: false)
+            audio?.start(target: .restore) { _ in }
+            audio?.synchronize()
+            if stop { audio?.stop(reason: .unexpected) }
+            audio = nil
+            try check(removed.wait(timeout: .now() + 2) == .success && !onMain.withLock { $0 })
+        }
+    }
+
     test("Audio startup returns the journal error before observing or writing devices") { f in
         let broken = Data("{invalid".utf8)
         try broken.write(to: f.file)
