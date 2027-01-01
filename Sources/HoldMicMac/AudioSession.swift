@@ -55,6 +55,7 @@ public final class AudioSession {
     private var watchdog: WatchdogController?
     public let privacyRecovered: Bool
     private var grants = LiveAuthorization()
+    private var pendingJoins: Set<UUID> = []
     private var requestID: UInt64 = 0
     private var recovering = false
     private var blocked: Bool
@@ -322,10 +323,14 @@ public final class AudioSession {
             guard let epoch else { return true }
             return self.commandLock.withLock { self.interruption == epoch }
         }
+        // A successful set can precede its readback. Keep only those tokens
+        // for the next audit. Rejection or a new command ends admission.
+        pendingJoins.removeAll()
         guard target == .live, !keepingPrivacyLive, !recovering, prepared == nil else { return state }
         let verified = silencer.deviceStates
         let candidates: [InputDevice]
         if allInputs != nil {
+            pendingJoins = Set(arrivals.intersection(silencer.pendingReadbacks).compactMap { grants.connections[$0] })
             candidates = inputs.devices.filter { arrivals.contains($0.uid) && verified[$0.uid] == .muted }
         } else if let input = grants.eligibleDefault(in: inputs, states: verified, now: clock()) {
             candidates = [input]
@@ -393,7 +398,9 @@ public final class AudioSession {
             observer.watch(inputs, selectedUIDs: selected.union(waiting))
             let previous = grants.connections
             grants.observe(inputs, eligible: eligible, now: clock())
-            let arrivals = Set(grants.connections.compactMap { previous[$0.key] != $0.value ? $0.key : nil })
+            let arrivals = Set(grants.connections.compactMap { uid, token in
+                previous[uid] != token || (open == nil && pendingJoins.contains(token)) ? uid : nil
+            })
             if allInputs != nil { grants.cancelReconnect() }
             if let open {
                 let members = manualSelection.uids.union(open.keys).intersection(eligible)
