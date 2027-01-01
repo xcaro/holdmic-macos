@@ -14,11 +14,6 @@ struct MicrophoneRow: Identifiable {
 }
 
 extension Snapshot {
-    var allSelectedMicrophonesMuted: Bool {
-        audio == .muted && !selection.names.isEmpty &&
-            selection.names.keys.allSatisfy { deviceStates[$0] == .muted }
-    }
-
     var microphones: [MicrophoneRow] {
         var rows = inventory.devices.map { device in
             let detail: String?

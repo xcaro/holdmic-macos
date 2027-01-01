@@ -19,6 +19,14 @@ public struct Snapshot: Equatable {
     public var connections: [String: UUID] = [:]
     public var waiting: Set<String> = []
     public var pendingRestores: Int { waiting.count }
+    public var controlledInputs: [InputDevice] {
+        inventory.devices.filter { selection.names[$0.uid] != nil }
+    }
+    public var hasLiveInput: Bool { deviceStates.values.contains(.live) }
+    public var allSelectedMicrophonesMuted: Bool {
+        audio == .muted && !selection.names.isEmpty &&
+            selection.names.keys.allSatisfy { deviceStates[$0] == .muted }
+    }
     public var mixedSummary: String? {
         let live = deviceStates.values.filter { $0 == .live }.count
         let muted = deviceStates.values.filter { $0 == .muted }.count
