@@ -286,6 +286,43 @@ public final class AudioSession {
         target == .restore ? .inactive : (recovering ? .recovering : .active)
     }
 
+    private func reconcile(_ inputs: Inventory, owned: Set<String>, epoch: UInt64?,
+                           generation: UInt64) -> AudioState {
+        var targets = Dictionary(uniqueKeysWithValues: owned.map {
+            ($0, target == .blocked ? Target.blocked : (grants.live.contains($0) ? .live : .muted))
+        })
+        func apply(mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
+            silencer.reconcile(inputs, targets: targets, restoring: [], disabled: target == .restore,
+                               dualMuteUIDs: effectiveDualMuteUIDs, now: clock(), mayOpen: mayOpen)
+        }
+        let state = apply { _ in
+            guard let epoch else { return true }
+            return self.commandLock.withLock { self.interruption == epoch }
+        }
+        let verified = silencer.deviceStates
+        guard target == .live, !privacy, !recovering, prepared == nil,
+              let candidate = grants.eligibleDefault(in: inputs, states: verified, now: clock()) else {
+            return state
+        }
+
+        // Recheck the default, identity, deadline and cancellation at the point of opening.
+        targets[candidate.uid] = .live
+        var admitted = false
+        let joined = apply { device in
+            let current = self.hardware.inventory()
+            admitted = device == candidate && current.devices == inputs.devices &&
+                self.grants.eligibleDefault(in: current, states: verified, now: self.clock()) == candidate &&
+                self.commandLock.withLock { self.commandGeneration == generation }
+            return admitted
+        }
+        guard admitted else {
+            targets[candidate.uid] = .muted
+            return apply()
+        }
+        grants.admit(candidate)
+        return joined
+    }
+
     private func audit(open: [String: UUID]? = nil, epoch: UInt64? = nil, ending: TerminationReason? = nil) {
         guard !stopped else { return }
         let generation = appliedGeneration
@@ -319,38 +356,7 @@ public final class AudioSession {
             }
             if target == .live && grants.live.isEmpty { target = .muted }
             result.connections = grants.connections
-            var targets = Dictionary(uniqueKeysWithValues: selected.union(waiting).map {
-                ($0, target == .blocked ? Target.blocked : (grants.live.contains($0) ? .live : .muted))
-            })
-            func apply(_ inventory: Inventory, mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
-                silencer.reconcile(inventory, targets: targets, restoring: [], disabled: target == .restore,
-                                   dualMuteUIDs: effectiveDualMuteUIDs, now: clock(), mayOpen: mayOpen)
-            }
-            result.audio = apply(inputs) { _ in
-                guard let epoch else { return true }
-                return self.commandLock.withLock { self.interruption == epoch }
-            }
-            // Recheck time, identity, the default and cancellation immediately
-            // before opening. Only the current audit can authorize a reconnect.
-            let verified = silencer.deviceStates
-            if target == .live, !privacy, !recovering, prepared == nil,
-               let candidate = grants.eligibleDefault(in: inputs, states: verified, now: clock()) {
-                targets[candidate.uid] = .live
-                var admitted = false
-                result.audio = apply(inputs) { device in
-                    let current = self.hardware.inventory()
-                    admitted = device == candidate && current.devices == inputs.devices &&
-                        self.grants.eligibleDefault(in: current, states: verified, now: self.clock()) == candidate &&
-                        self.commandLock.withLock { self.commandGeneration == generation }
-                    return admitted
-                }
-                if admitted {
-                    grants.admit(candidate)
-                } else {
-                    targets[candidate.uid] = .muted
-                    result.audio = apply(inputs)
-                }
-            }
+            result.audio = reconcile(inputs, owned: selected.union(waiting), epoch: epoch, generation: generation)
             result.awaitingReadback = silencer.awaitingReadback
             result.dualMutedUIDs = silencer.dualMutedUIDs
             result.deviceStates = silencer.deviceStates
