@@ -41,7 +41,7 @@ final class MicrophoneController {
             return .muted
         } else {
             if prior?.target != .live || changed {
-                try open(device, before, now: now)
+                try open(device, before, now: now, mayOpen: mayOpen)
             }
             // Do not fight an external mute while live.
             let after = Reading(device, io: io)
@@ -81,7 +81,8 @@ final class MicrophoneController {
         recoveryWarnings[device.uid] = "\(device.name) — Original \(setting) unavailable. HoldMic can’t restore it."
     }
 
-    private func open(_ device: InputDevice, _ before: Reading, now: TimeInterval) throws {
+    private func open(_ device: InputDevice, _ before: Reading, now: TimeInterval,
+                      mayOpen: (InputDevice) -> Bool) throws {
         // A selected mic may reconnect while the talk key is down.
         // Capture it before lifting any native mute, never raise zero gain.
         if log.entries[device.uid] == nil {
@@ -92,7 +93,7 @@ final class MicrophoneController {
             if muted.isEmpty { return }
             try capture(device, before, plan: muted)
         }
-        try applyOriginals(device, before, live: true, now: now, force: true)
+        try applyOriginals(device, before, live: true, now: now, force: true, mayOpen: mayOpen)
     }
 
     func emergencyMute(_ device: InputDevice, dual: Bool, now: TimeInterval, attempt: inout Attempt) throws {
@@ -155,7 +156,8 @@ final class MicrophoneController {
     }
 
     private func applyOriginals(_ device: InputDevice, _ before: Reading, live: Bool,
-                                now: TimeInterval, force: Bool) throws {
+                                now: TimeInterval, force: Bool,
+                                mayOpen: (InputDevice) -> Bool = { _ in true }) throws {
         var failures = [String]()
         // Restore gain before clearing a mute. Never manufacture nonzero gain.
         let entries = log.entries[device.uid] ?? []
@@ -170,6 +172,8 @@ final class MicrophoneController {
                 continue
             }
             try log.verifyFile()
+            // An interruption can arrive while the previous HAL call is in flight.
+            guard mayOpen(device) else { throw ControlFailure("Live request expired") }
             do {
                 try io.write(value, to: key, on: device)
                 lastWrite[device.uid] = now

@@ -3,6 +3,26 @@ import Foundation
 @testable import HoldMicMac
 
 func privacyBehavior() {
+    test("A4 interrupt between gain and native unmute cancels remaining live writes") { f in
+        f.defaults.set(true, forKey: "privacyEnabled")
+        let m = try f.launch()
+        let writing = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        f.io.writes = []
+        f.io.beforeWrite = { [weak io = f.io] in
+            io?.beforeWrite = nil
+            writing.signal()
+            if resume.wait(timeout: .now() + 2) != .success { throw Failure("test timeout") }
+        }
+        m.send(.open)
+        let started = writing.wait(timeout: .now() + 2)
+        f.keys.interrupt("screen locked")
+        resume.signal()
+        f.flush()
+        try check(started == .success && f.io.writes.first == .init("a", gain, 0.75))
+        try check(!f.io.writes.contains(.init("a", mute, 0)))
+        try check(m.snapshot.audio == .muted && f.io.levels["a"] == [mute: 1, gain: 0])
+    }
     test("W01 opt in and leave Privacy without interrupting an unchanged Live group") { f in
         let m = try f.launch()
         try check(!m.privacyEnabled && !f.helper.running && f.helper.launches.isEmpty)
