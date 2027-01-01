@@ -159,7 +159,7 @@ Unit tests use simulated devices for writes. The Core Audio integration test onl
 
 ## Privacy & Safety
 
-Turn on **Privacy Mode** in **Settings… → General** to keep **Control all microphones** and **Use dual mute for all selected microphones** on and locked. If any mics are live when you turn it on, HoldMic lists them in a warning. Choose **OK** to keep those mics live or **Mute All** to mute the group. Both choices leave Privacy Mode on. Newly added and returning mics start muted. Mute the group and go live again to open the whole group.
+Turn on **Privacy Mode** in **Settings… → General** to keep **Control all microphones** and **Use dual mute for all selected microphones** on and locked. Only the switch from off to on prompts you if microphones are live. Choose **Mute All** to mute the group, or **OK** to keep just the listed microphones live. Both choices leave Privacy Mode on. After **OK**, other mics stay muted, including those you connect or reconnect. Mute the group before going live again to open the whole group.
 
 While Privacy Mode is on, the menu shows a blue shield. **Protected** means crash protection is active and HoldMic has confirmed that all selected microphones are muted. The label changes to **Privacy On** when a mic is live, mute is unconfirmed, a restore is pending, or crash protection is unavailable.
 

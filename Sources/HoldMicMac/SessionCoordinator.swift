@@ -37,7 +37,6 @@ public final class SessionCoordinator: ObservableObject {
     @Published public private(set) var recovering: Bool
     private var requestID: UInt64 = 0
     private var pressConnections: [String: UUID] = [:]
-    private var selectionBeforePrivacy: Set<String>?
     private var confirming = false
     private var stopped = false
 
@@ -50,8 +49,8 @@ public final class SessionCoordinator: ObservableObject {
     // Privacy can expand an existing Live group. Keep the new inputs muted
     // through repeated Go Live commands and shortcut presses until a mute.
     public var needsMuteBeforeLive: Bool {
-        guard let selectionBeforePrivacy else { return false }
-        return snapshot.connections.keys.contains { !selectionBeforePrivacy.contains($0) }
+        privacyEnabled && machine.target == .live &&
+            (snapshot.requestID < protectionStart || snapshot.needsMuteBeforeLive)
     }
     public var shortcutStatus: String {
         if !enabled { return "Disabled" }
@@ -166,7 +165,6 @@ public final class SessionCoordinator: ObservableObject {
         if next.pressedAt == nil { pressConnections = [:] }
         let old = machine
         machine = next
-        if next.target != .live { selectionBeforePrivacy = nil }
         keys.held = next.pressedAt != nil
         if old.target != next.target || explicitOpen {
             requestID &+= 1
@@ -326,7 +324,6 @@ public final class SessionCoordinator: ObservableObject {
                            muteIfLive: @escaping ([InputDevice]) -> Bool = { _ in false }) {
         guard privacyEnabled != enabled, canTogglePrivacy else { return }
         if enabled {
-            if machine.target == .live { selectionBeforePrivacy = snapshot.selection.uids }
             // An old snapshot and an old armed callback may both be queued on main.
             requestID &+= 1
             protectionStart = requestID
@@ -336,8 +333,6 @@ public final class SessionCoordinator: ObservableObject {
             }
         } else if !deselect(.leavePrivacy, confirm: confirm) {
             return
-        } else {
-            selectionBeforePrivacy = nil
         }
         privacyEnabled = enabled
         defaults.set(enabled, forKey: "privacyEnabled")
@@ -358,7 +353,6 @@ public final class SessionCoordinator: ObservableObject {
     public func disableAndRestore() {
         guard enabled && !stopped else { return }
         recovering = false
-        selectionBeforePrivacy = nil
         machine = TalkMachine(mode: machine.mode, enabled: false)
         keys.held = false
         pressConnections = [:]
