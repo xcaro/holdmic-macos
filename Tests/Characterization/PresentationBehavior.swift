@@ -1,7 +1,23 @@
 import HoldMicCore
-import HoldMicMac
+@testable import HoldMicMac
 
 func presentationBehavior() {
+    test("A1 a late open invalidates Muted even when the reversing mute is pending") { f in
+        f.defaults.set(Mode.toggle.rawValue, forKey: "mode")
+        let m = try f.launch()
+        m.alwaysShowHUD = true
+        m.send(.open)
+        f.audio.synchronize() // The device opened, but main hasn't seen its snapshot yet.
+        f.io.ignored = [mute, gain]
+        m.send(.mute)
+        f.flush()
+        try check(f.io.levels["a"]?[mute] == 0 && m.snapshot.awaitingReadback)
+        try check(m.indicator == .live || m.indicator == .error)
+        try check(m.hudFeedback?.state != .muted && m.presentation.feedback?.state != .muted)
+        f.io.ignored = []
+        f.flush(one)
+        try check(m.indicator == .muted && m.hudFeedback?.state == .muted)
+    }
     test("U01 current readback and 60 ms grace") { _ in
         var m = TalkMachine(mode: .toggle)
         var p = MicrophonePresentation()
