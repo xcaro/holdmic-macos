@@ -17,6 +17,7 @@ public struct Snapshot: Equatable {
     public var selection = Selection()
     public var deviceStates: [String: AudioState] = [:]
     var watchdogSession: UUID?
+    var needsMuteBeforeLive = false
     public var requestID: UInt64 = 0
     public var connections: [String: UUID] = [:]
     public var waiting: Set<String> = []
@@ -50,6 +51,7 @@ public final class AudioSession {
     private let log: RecoveryLog
     private var sessionID = UUID()
     private var privacy: Bool
+    private var keepingPrivacyLive = false
     private var watchdog: WatchdogController?
     public let privacyRecovered: Bool
     private var grants = LiveAuthorization()
@@ -172,6 +174,7 @@ public final class AudioSession {
             guard !stopped, newTarget != .restore else { return }
             self.requestID = requestID
             if newTarget == .live && (blocked || recovering || prepared != nil) { return }
+            if newTarget == .live && keepingPrivacyLive { audit(); return }
             if target == .restore { sessionID = UUID() }
             if newTarget == .blocked { blocked = true }
             if newTarget == .muted && target == .blocked { blocked = false }
@@ -189,7 +192,9 @@ public final class AudioSession {
             self.requestID = requestID
             privacy = true
             sessionID = UUID()
-            // Preserve current Live grants. Newly enrolled devices have no grant.
+            // The warning can keep only connections that were already confirmed Live.
+            for uid in grants.live where last?.deviceStates[uid] != .live { grants.revoke(uid) }
+            keepingPrivacyLive = !grants.live.isEmpty
             if allInputs == nil { allInputs = manualSelection }
             grants.cancelReconnect()
             audit()
@@ -405,6 +410,8 @@ public final class AudioSession {
             result.deviceStates = silencer.deviceStates
             result.audio = .error([error.localizedDescription])
         }
+        if !privacy || target != .live { keepingPrivacyLive = false }
+        result.needsMuteBeforeLive = keepingPrivacyLive
         result.target = target
         if result.audio == .disabled && !issues.isEmpty { result.audio = .error(issues) }
         result.recoveryWarnings = silencer.recoveryWarnings

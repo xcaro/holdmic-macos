@@ -3,6 +3,38 @@ import Foundation
 @testable import HoldMicMac
 
 func privacyBehavior() {
+    test("D1 only a Privacy transition prompts and freezes the connections already Live") { f in
+        f.io.inputs = both
+        let m = try f.launch(selected: ["a": "A", "b": "B"])
+        m.send(.open)
+        f.flush()
+        f.flush(one)
+        f.flush(both)
+        try check(m.snapshot.audio == .mixed)
+        var prompts = [[String]]()
+        m.warnLiveOnPrivacy = { inputs in
+            prompts.append(inputs.map(\.uid))
+            return false
+        }
+        m.privacyEnabled = true
+        m.send(.open) // The main queue has not received the Privacy snapshot yet.
+        f.flush()
+        try check(prompts == [["a"]] && m.controlAllInputs && m.needsMuteBeforeLive)
+        f.io.levels["c"] = [mute: 0, gain: 0.4]
+        let three = Inventory(devices: [a, b, mic("c", object: 3)])
+        f.flush(three)
+        m.send(.down)
+        f.flush()
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted, "c": .muted])
+        try check(m.snapshot.dualMutedUIDs == ["b", "c"])
+        m.send(.up)
+        m.send(.mute)
+        f.flush()
+        try check(m.snapshot.dualMutedUIDs == ["a", "b", "c"] && !m.needsMuteBeforeLive)
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.audio == .live && prompts == [["a"]])
+    }
     test("A8 Disable and Enable require a new helper handshake") { f in
         f.defaults.set(true, forKey: "privacyEnabled")
         let m = try f.launch()
@@ -127,6 +159,12 @@ func privacyBehavior() {
         f.flush(primary)
         try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
         try check(!f.io.writes.contains(.init("b", mute, 0)))
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.audio == .mixed && !f.io.writes.contains(.init("b", mute, 0)))
+        m.send(.mute)
+        f.flush()
+        try check(m.snapshot.dualMutedUIDs == ["a", "b"])
         m.send(.open)
         f.flush()
         try check(m.snapshot.audio == .live && f.io.levels["b"]?[mute] == 0)
