@@ -47,8 +47,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         refresh()
     }
 
-    deinit {
+    // Invalidate on the run loop that scheduled the one-shot timer.
+    func stopMotion() {
         motionTimer?.invalidate()
+        motionTimer = nil
     }
 
     @objc nonisolated private func accessibilityOptionsChanged() {
@@ -75,8 +77,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let motion = model.menuBarMotion.effective(for: state, machine: model.machine,
             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         if icon.motion != motion {
-            motionTimer?.invalidate()
-            motionTimer = nil
+            stopMotion()
             icon.motion = motion
             icon.frame = motion == .steady ? nil : MenuBarFrame()
             liveFrames.removeAll()
