@@ -7,6 +7,7 @@ final class SerialWorker<State>: Sendable {
     private enum Storage {
         case loading((SerialWorker) throws -> State)
         case ready(State)
+        case released
     }
 
     let queue: DispatchQueue
@@ -43,7 +44,7 @@ final class SerialWorker<State>: Sendable {
     func perform<Value: Sendable>(_ command: @Sendable (State) -> Value) -> Value {
         dispatchPrecondition(condition: .onQueue(queue))
         return storage.withLock { state in
-            guard case .ready(let value) = state else { preconditionFailure("Worker is loading") }
+            guard case .ready(let value) = state else { preconditionFailure("Worker is not ready") }
             return command(value)
         }
     }
@@ -64,6 +65,14 @@ final class SerialWorker<State>: Sendable {
         queue.async(execute: work)
         work.wait()
         return result.withLock { $0! }
+    }
+
+    deinit {
+        // Destructors can call HAL (InputObserver removes its listeners).
+        // Drop the last state reference on its own queue, after any callbacks.
+        queue.async { [storage] in
+            storage.withLock { $0 = .released }
+        }
     }
 }
 
