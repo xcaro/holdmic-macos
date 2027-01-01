@@ -89,7 +89,7 @@ In **Settings… → HUD & Sound**, turn on **Play sounds** to hear a cue after 
 
 Choose **Mute sound** and **Unmute sound** separately. They default to **Basso** and **Tink**, respectively. Click the play button next to either choice to preview it without changing the mic state. Select **None** to silence just that cue. HoldMic remembers both choices across launches.
 
-**Show on-screen status** is on by default in **Settings… → HUD & Sound**. The heads-up display (HUD) shows **Live** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly. **Blocked** appears only after HoldMic confirms mute. If you see **Error** or **No Mic**, open the menu to check each mic. The HUD ignores clicks and never takes focus.
+**Show on-screen status** is on by default in **Settings… → HUD & Sound**. The heads-up display (HUD) shows **Live** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly. **Blocked** appears only after HoldMic confirms mute. Until then, **Shortcut locked** in Controls only means the shortcut cannot open the mics. If you see **Error** or **No Mic**, open the menu to check each mic. The HUD ignores clicks and never takes focus.
 
 Turn on **Always show** to keep the HUD visible in every state, including Idle and Disabled. This turns on and locks **Always show while live**. Turn off **Always show** to restore your previous choice.
 

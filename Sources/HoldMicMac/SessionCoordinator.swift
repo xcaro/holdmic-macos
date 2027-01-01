@@ -54,7 +54,11 @@ public final class SessionCoordinator: ObservableObject {
     }
     public var shortcutStatus: String {
         if !enabled { return "Disabled" }
-        if machine.intent == .blocked { return "Blocked · Unblock to use the shortcut" }
+        if machine.intent == .blocked {
+            return indicator == .blocked
+                ? "Blocked · Unblock to use the shortcut"
+                : "Shortcut locked · Choose Unblock to use it"
+        }
         if keys.paused { return "Recording a new shortcut" }
         if let shortcutIssue { return shortcutIssue }
         if machine.pressedAt != nil { return "\(shortcut.label) held" }
