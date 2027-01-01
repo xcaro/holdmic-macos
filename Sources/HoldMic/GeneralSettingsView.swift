@@ -44,7 +44,9 @@ struct GeneralSettingsView: View {
             }
 
             SettingsSection("Menu bar icon") {
-                MenuBarStylePicker(selection: $model.menuBarStyle)
+                MenuBarStylePicker(selection: $model.menuBarStyle,
+                                   symbol: $model.menuBarSymbol,
+                                   motion: $model.menuBarMotion)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

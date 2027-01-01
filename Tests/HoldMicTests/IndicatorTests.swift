@@ -330,114 +330,132 @@ final class IndicatorTests: XCTestCase {
         XCTAssertEqual(try image(.muted), muted)
     }
 
-    func testLiveAndMutedAccentsStayDistinctOnLightAndDarkBars() throws {
+    func testLiveIsRedAndMutedIsNeutralInEveryStyle() throws {
+        for style in MenuBarStyle.allCases {
+            for dark in [false, true] {
+                let live = try bitmap(.live, style: style, dark: dark)
+                let muted = try bitmap(.muted, style: style, dark: dark)
+                func redPixels(in image: NSBitmapImageRep) -> Int {
+                    var count = 0
+                    for y in 0..<image.pixelsHigh {
+                        for x in 0..<image.pixelsWide {
+                            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                                  color.alphaComponent > 0.8 else { continue }
+                            if color.redComponent - color.greenComponent > 0.25,
+                               color.redComponent - color.blueComponent > 0.25 {
+                                count += 1
+                            }
+                        }
+                    }
+                    return count
+                }
+                XCTAssertGreaterThan(redPixels(in: live), 10, style.title)
+                XCTAssertEqual(redPixels(in: muted), 0, style.title)
+            }
+        }
+    }
+
+    func testUnderlineHasAContinuousBarInEveryState() throws {
+        for state in Indicator.allCases {
+            for dark in [false, true] {
+                let image = try bitmap(state, style: .underline, dark: dark)
+                // Look below the glyph. A full-width run is the underline, even when faint.
+                let foundBar = (image.pixelsHigh * 5 / 6..<image.pixelsHigh).contains { y in
+                    (image.pixelsWide / 4..<image.pixelsWide * 3 / 4).allSatisfy { x in
+                        (image.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2
+                    }
+                }
+                XCTAssertTrue(foundBar, state.rawValue)
+            }
+        }
+    }
+
+    func testWarningBadgesUseAPlainMicAndSeparateMarks() throws {
+        for dark in [false, true] {
+            let blocked = try bitmap(.blocked, style: .badge, dark: dark)
+            let error = try bitmap(.error, style: .badge, dark: dark)
+            let missing = try bitmap(.noDevice, style: .badge, dark: dark)
+            let disabled = try bitmap(.disabled, style: .badge, dark: dark)
+            // The mic capsule has enough room for a waveform or warning mark.
+            // For Badge it stays solid for these three states and hollow for Disabled.
+            func capsuleAlpha(_ image: NSBitmapImageRep) throws -> CGFloat {
+                let pixel = try XCTUnwrap(image.colorAt(x: image.pixelsWide * 8 / 20,
+                                                       y: image.pixelsHigh * 6 / 20))
+                return pixel.alphaComponent
+            }
+            for image in [blocked, error, missing] {
+                XCTAssertGreaterThan(try capsuleAlpha(image), 0.6)
+            }
+            XCTAssertLessThan(try capsuleAlpha(disabled), 0.15)
+
+            // A region inside the badge stays distinct even without the mic silhouette.
+            func badgeRegion(_ image: NSBitmapImageRep) -> [NSColor?] {
+                let columns = image.pixelsWide * 12 / 20..<image.pixelsWide * 17 / 20
+                let rows = image.pixelsHigh * 12 / 20..<image.pixelsHigh * 18 / 20
+                return rows.flatMap { y in columns.map { x in image.colorAt(x: x, y: y) } }
+            }
+            XCTAssertNotEqual(badgeRegion(blocked), badgeRegion(error))
+            XCTAssertNotEqual(badgeRegion(error), badgeRegion(missing))
+            XCTAssertNotEqual(badgeRegion(missing), badgeRegion(disabled))
+        }
+    }
+
+    func testErrorAndNoMicCutTheirMarksIntoTheMicCapsule() throws {
+        for state in [Indicator.error, .noDevice] {
+            let image = try bitmap(state, style: .cornerDot, dark: false)
+            func alpha(_ x: Double, _ y: Double) throws -> CGFloat {
+                let color = try XCTUnwrap(image.colorAt(x: Int(Double(image.pixelsWide) * x / 20),
+                                                        y: Int(Double(image.pixelsHigh) * y / 20)))
+                return color.alphaComponent
+            }
+            // Both marks end in a small dot inside the mic. Compare it with
+            // the painted capsule on either side of the dot.
+            XCTAssertLessThan(try alpha(8.55, 10.15), 0.3, state.rawValue)
+            XCTAssertGreaterThan(try alpha(6.5, 10.15), 0.6, state.rawValue)
+            XCTAssertGreaterThan(try alpha(10.6, 10.15), 0.6, state.rawValue)
+        }
+    }
+
+    func testLiveBlinkChangesEveryStyleWhileOtherStatesStaySteady() throws {
+        for style in MenuBarStyle.allCases {
+            for dark in [false, true] {
+                func frame(_ state: Indicator, _ motion: MenuBarMotion, _ phase: Double) throws -> Data {
+                    try XCTUnwrap(state.statusImage(style: style, dark: dark,
+                                                    motion: motion, phase: phase).tiffRepresentation)
+                }
+                XCTAssertNotEqual(try frame(.live, .blink, 0), try frame(.live, .blink, 0.75), style.title)
+                XCTAssertEqual(try frame(.live, .steady, 0), try frame(.live, .steady, 0.75), style.title)
+                XCTAssertEqual(try frame(.muted, .blink, 0), try frame(.muted, .blink, 0.75), style.title)
+            }
+        }
+    }
+
+    func testWaveformAndMicrophoneAreDistinctForLiveAndMuted() throws {
         for style in MenuBarStyle.allCases {
             for state in [Indicator.live, .muted] {
-                var variants: [Data] = []
-                for dark in [false, true] {
-                    let image = state.statusImage(style: style, dark: dark)
-                    let data = try XCTUnwrap(image.tiffRepresentation)
-                    variants.append(data)
-                    let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
-                    var accentPixels = 0
-                    for y in 0..<bitmap.pixelsHigh {
-                        for x in 0..<bitmap.pixelsWide {
-                            let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                            guard color.alphaComponent > 0.8 else { continue }
-                            let difference = color.greenComponent - color.redComponent
-                            if state == .live ? difference > 0.25 : difference < -0.25 { accentPixels += 1 }
-                        }
-                    }
-                    XCTAssertGreaterThan(accentPixels, 10, style.title)
-                }
-                XCTAssertNotEqual(variants.first, variants.last)
+                let mic = state.statusImage(style: style, dark: true, symbol: .microphone)
+                let wave = state.statusImage(style: style, dark: true, symbol: .waveform)
+                XCTAssertEqual(mic.size, wave.size, style.title)
+                XCTAssertNotEqual(try XCTUnwrap(mic.tiffRepresentation),
+                                  try XCTUnwrap(wave.tiffRepresentation), style.title)
             }
         }
     }
 
-    func testErrorBadgeShowsAPlainMicWithAYellowWarning() throws {
-        for dark in [false, true] {
-            let image = Indicator.error.statusImage(style: .badge, dark: dark)
-            let data = try XCTUnwrap(image.tiffRepresentation)
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
-            func pixel(_ x: Int, _ y: Int) throws -> NSColor {
-                try XCTUnwrap(bitmap.colorAt(x: x * bitmap.pixelsWide / 20,
-                                             y: y * bitmap.pixelsHigh / 20)?.usingColorSpace(.sRGB))
-            }
-            // Solid across the mic capsule, with no Live waveform or Mute slash.
-            for x in 5...9 { XCTAssertGreaterThan(try pixel(x, 5).alphaComponent, 0.9) }
-            let badge = try pixel(17, 13)
-            XCTAssertGreaterThan(badge.redComponent, badge.greenComponent)
-            XCTAssertGreaterThan(badge.greenComponent - badge.blueComponent, 0.4)
+    private func bitmap(_ state: Indicator, style: MenuBarStyle, dark: Bool) throws -> NSBitmapImageRep {
+        let image = state.statusImage(style: style, dark: dark)
+        // Keep thin strokes distinguishable from their antialiased edges.
+        let size = NSSize(width: image.size.width * 3, height: image.size.height * 3)
+        let scaled = NSImage(size: size, flipped: false) { bounds in
+            image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1)
+            return true
         }
-    }
-
-    func testIconsWithBackgroundsUseWhiteForegrounds() throws {
-        for style in [MenuBarStyle.rounded, .badge] {
-            for state in Indicator.allCases {
-                if style == .badge && (state == .idle || state == .disabled) { continue }
-                for dark in [false, true] {
-                    let image = state.statusImage(style: style, dark: dark)
-                    // Isolate the mark inside the badge, excluding the main microphone.
-                    let region = style == .badge ? NSRect(x: 12, y: 3.5, width: 6, height: 6)
-                                                 : NSRect(origin: .zero, size: image.size)
-                    // Render at 3× so thin strokes have solid pixels between antialiased edges.
-                    let size = NSSize(width: region.width * 3, height: region.height * 3)
-                    let scaled = NSImage(size: size, flipped: false) { bounds in
-                        image.draw(in: bounds, from: region, operation: .sourceOver, fraction: 1)
-                        return true
-                    }
-                    let data = try XCTUnwrap(scaled.tiffRepresentation)
-                    let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
-                    let hasWhite = (0..<bitmap.pixelsHigh).contains { y in
-                        (0..<bitmap.pixelsWide).contains { x in
-                            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
-                            return color.alphaComponent > 0.9 &&
-                                min(color.redComponent, color.greenComponent, color.blueComponent) > 0.9
-                        }
-                    }
-                    XCTAssertTrue(hasWhite, "\(style.title) / \(state.rawValue) / dark: \(dark)")
-                }
-            }
-        }
+        return try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(scaled.tiffRepresentation)))
     }
 
     func testMenuSymbolsExistInAppKit() {
         for state in Indicator.allCases {
             XCTAssertNotNil(NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil), state.symbol)
-        }
-    }
-
-    func testOutlinedMicChangesShapeWhenMuted() throws {
-        let style = MenuBarStyle.outline
-        XCTAssertEqual(style.size, NSSize(width: 20, height: 20))
-
-        func hasInkAtCenter(_ state: Indicator) throws -> Bool {
-            let data = try XCTUnwrap(state.statusImage(style: style, dark: true).tiffRepresentation)
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
-            let center = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
-            return center.alphaComponent > 0.5
-        }
-
-        XCTAssertFalse(try hasInkAtCenter(.live), "The live microphone capsule is hollow")
-        XCTAssertTrue(try hasInkAtCenter(.muted), "The mute slash crosses the microphone capsule")
-    }
-
-    func testOutlinedLockHasClearSpaceOnBothSidesOfTheKeyhole() throws {
-        for dark in [false, true] {
-            let image = Indicator.blocked.statusImage(style: .outline, dark: dark)
-            let data = try XCTUnwrap(image.tiffRepresentation)
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
-            // A line through the lock body crosses two edges and a separate keyhole.
-            let y = bitmap.pixelsHigh * 13 / 20
-            var strokes = 0
-            var inStroke = false
-            for x in 0..<bitmap.pixelsWide {
-                let ink = try XCTUnwrap(bitmap.colorAt(x: x, y: y)).alphaComponent > 0.5
-                if ink && !inStroke { strokes += 1 }
-                inStroke = ink
-            }
-            XCTAssertEqual(strokes, 3)
         }
     }
 

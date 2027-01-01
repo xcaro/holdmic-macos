@@ -1,15 +1,17 @@
 import SwiftUI
 import HoldMicCore
+import HoldMicMac
 
 struct SettingsPreview<Content: View>: View {
     @Binding var sample: Indicator
+    var height: CGFloat = 119
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 8) {
             SettingsWallpaper()
                 .overlay { content }
-                .frame(height: 119)
+                .frame(height: height)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityHidden(true)
 
@@ -19,16 +21,55 @@ struct SettingsPreview<Content: View>: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Picker("Preview state", selection: $sample) {
-                    ForEach([Indicator.live, .muted, .blocked, .error], id: \.self) { state in
-                        Text(state.rawValue).tag(state)
+                    ForEach(Indicator.allCases, id: \.self) { state in
+                        Text(state == .noDevice ? "No Mic" : state.rawValue).tag(state)
                     }
                 }
                 .labelsHidden()
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 .fixedSize()
             }
             .padding(.horizontal, 2)
         }
+    }
+}
+
+struct MenuBarPreview: View {
+    let state: Indicator
+    let icon: MenuBarIcon
+    var hudStyle: HUDStyle?
+    var hudScale: CGFloat = 1
+    @Environment(\.colorScheme) private var scheme
+    private static let barHeight: CGFloat = 28
+    // Reserve space for the largest HUD so the slider stays under the pointer while dragging.
+    static let hudPreviewHeight = barHeight + HUDLayout.menuBarGap +
+        HUDStyle.flat.size(at: HUDLayout.scaleRange.upperBound, menuBar: true).height + 18
+
+    var body: some View {
+        let lightBar = scheme == .light
+        HStack(spacing: 12) {
+            Image(systemName: "apple.logo")
+            Spacer(minLength: 8)
+            MenuBarIconView(state: state, icon: icon)
+                .frame(width: 26, height: Self.barHeight)
+                .overlay(alignment: .top) {
+                    if let hudStyle {
+                        MenuBarHUD(state: state, icon: icon, style: hudStyle, scale: hudScale, preview: true)
+                            .fixedSize()
+                            .offset(y: Self.barHeight + HUDLayout.menuBarGap)
+                    }
+                }
+            Image(systemName: "wifi")
+            Image(systemName: "magnifyingglass")
+            Text("Thu 9:41 AM")
+                .monospacedDigit()
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(lightBar ? Color(rgb: 0x17151D) : .white)
+        .padding(.horizontal, 12)
+        .background(lightBar ? Color.white.opacity(0.88) : Color.black.opacity(0.28))
+        .frame(maxHeight: .infinity, alignment: .top)
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 

@@ -95,9 +95,27 @@ final class Model: ObservableObject {
             changed()
         }
     }
+    @Published var menuBarSymbol: MenuBarSymbol = .microphone {
+        didSet {
+            defaults.set(menuBarSymbol.rawValue, forKey: "menuBarSymbol")
+            changed()
+        }
+    }
+    @Published var menuBarMotion = MenuBarMotion.defaultMotion {
+        didSet {
+            defaults.set(menuBarMotion.rawValue, forKey: "menuBarMotion")
+            changed()
+        }
+    }
     @Published var hudStyle: HUDStyle {
         didSet {
             hudStyle.save(to: defaults)
+            changed()
+        }
+    }
+    @Published var menuBarHUDStyle: HUDStyle {
+        didSet {
+            menuBarHUDStyle.save(to: defaults, menuBar: true)
             changed()
         }
     }
@@ -154,10 +172,13 @@ final class Model: ObservableObject {
         self.session = try SessionCoordinator(folder: folder, defaults: defaults, session: session,
                                               keys: keys, clock: clock, automatic: automatic, watchdog: watchdog)
         hudStyle = HUDStyle.load(from: defaults)
+        menuBarHUDStyle = HUDStyle.load(from: defaults, menuBar: true)
         hudLayout = HUDLayout.load(from: defaults)
         if let value = defaults.string(forKey: "menuBarStyle"), let style = MenuBarStyle(rawValue: value) {
             menuBarStyle = style
         }
+        menuBarSymbol = defaults.string(forKey: "menuBarSymbol").flatMap(MenuBarSymbol.init(rawValue:)) ?? .microphone
+        menuBarMotion = defaults.string(forKey: "menuBarMotion").flatMap(MenuBarMotion.init(rawValue:)) ?? .defaultMotion
         showHUD = defaults.object(forKey: "showHUD") as? Bool ?? true
         alwaysShowHUDWhileLive = defaults.bool(forKey: "alwaysShowHUDWhileLive")
         playSounds = defaults.bool(forKey: "playSounds")

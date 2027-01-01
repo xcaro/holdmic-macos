@@ -5,11 +5,22 @@ struct HUDPositionPicker: View {
     @Binding var layout: HUDLayout
 
     var body: some View {
+        HStack(spacing: 10) {
+            Toggle("Menu Bar", systemImage: "menubar.rectangle", isOn: $layout.followsMenuBarIcon)
+                .toggleStyle(.button)
+                .help("Show the HUD below the HoldMic menu bar icon")
+            grid
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("HUD position")
+    }
+
+    private var grid: some View {
         Grid(horizontalSpacing: 2, verticalSpacing: 2) {
             ForEach(HUDLayout.Vertical.allCases, id: \.self) { vertical in
                 GridRow {
                     ForEach(HUDLayout.Horizontal.allCases, id: \.self) { horizontal in
-                        positionButton(HUDLayout(vertical: vertical, horizontal: horizontal))
+                        positionButton(vertical, horizontal)
                     }
                 }
             }
@@ -22,11 +33,13 @@ struct HUDPositionPicker: View {
                 .allowsHitTesting(false)
         }
         .environment(\.layoutDirection, .leftToRight)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("HUD position")
     }
 
-    private func positionButton(_ position: HUDLayout) -> some View {
+    private func positionButton(_ vertical: HUDLayout.Vertical, _ horizontal: HUDLayout.Horizontal) -> some View {
+        var position = layout
+        position.followsMenuBarIcon = false
+        position.vertical = vertical
+        position.horizontal = horizontal
         let selected = layout == position
         return Button {
             layout = position
@@ -47,6 +60,6 @@ struct HUDPositionPicker: View {
 
 extension HUDLayout {
     var positionName: String {
-        "\(vertical.rawValue.capitalized) \(horizontal.rawValue)"
+        followsMenuBarIcon ? "Below menu bar icon" : "\(vertical.rawValue.capitalized) \(horizontal.rawValue)"
     }
 }

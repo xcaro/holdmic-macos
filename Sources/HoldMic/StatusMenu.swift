@@ -6,11 +6,14 @@ import HoldMicMac
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var iconStyle: MenuBarStyle?
+    private var icon = MenuBarIcon()
     private var icons = [Indicator: NSImage]()
+    private var liveFrames = [Int: NSImage]()
+    private var motionStartedAt: TimeInterval = 0
+    private var motionTimer: Timer?
     private let menu = NSMenu()
     private let model: Model
-    private let hud = MicrophoneHUD()
+    private lazy var hud = MicrophoneHUD(statusItem: item)
     private var sounds = MicrophoneSounds()
     private var tracking = false
     private var presentedRecovery = false
@@ -19,12 +22,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private lazy var header = NSHostingView(rootView: StatusMenuHeader(model: model))
     private lazy var retryItem = command("Retry Crash Protection", #selector(retry), "arrow.clockwise")
     private lazy var permissionItem = command("Enable Input Monitoring…", #selector(permission), "keyboard")
-    private lazy var enableItem = command("Enable HoldMic", #selector(enable), "power")
+    private lazy var enableItem = command("Enable HoldMic", #selector(enable), "play.circle")
     private lazy var unblockItem = command("Unblock", #selector(unblock), "lock.open")
     private lazy var muteItem = command("Mute", #selector(mute), "mic.slash")
     private lazy var liveItem = command("Go Live", #selector(openMic), "mic")
     private lazy var blockItem = command("Block Selected Mics", #selector(block), "lock")
-    private lazy var disableItem = command("Disable and Restore", #selector(disable), "power")
+    private lazy var disableItem = command("Disable and Restore", #selector(disable), "pause.circle")
     private let actionSeparator = NSMenuItem.separator()
     private let microphoneSection = NSMenuItem.sectionHeader(title: "Microphones")
     private let emptyItem = NSMenuItem(title: "No microphones found", action: nil, keyEquivalent: "")
@@ -38,28 +41,100 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.imagePosition = .imageOnly
         item.menu = menu
         model.changed = { [weak self] in self?.refresh() }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(accessibilityOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         refresh()
     }
 
-    private func refresh() {
-        let style = model.menuBarStyle
-        if iconStyle != style {
-            iconStyle = style
-            item.length = max(NSStatusBar.system.thickness, style.size.width + 4)
-            icons = Dictionary(uniqueKeysWithValues: Indicator.allCases.map { ($0, $0.statusImage(style: style)) })
+    deinit {
+        motionTimer?.invalidate()
+    }
+
+    @objc nonisolated private func accessibilityOptionsChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.updateMenuBarIcon()
+            self?.updateHUD()
         }
+    }
+
+    private func updateMenuBarIcon() {
+        let style = model.menuBarStyle
+        let symbol = model.menuBarSymbol
+        if icons.isEmpty || icon.style != style || icon.symbol != symbol {
+            icon.style = style
+            icon.symbol = symbol
+            item.length = max(NSStatusBar.system.thickness, style.size.width + 4)
+            icons = Dictionary(uniqueKeysWithValues: Indicator.allCases.map {
+                ($0, $0.statusImage(style: style, symbol: symbol))
+            })
+            liveFrames.removeAll()
+        }
+
         let state = model.indicator
-        let name = model.snapshot.selectionSummary
-        let label = "\(name) · \(state.rawValue)"
-        let image = icons[state == .standby ? .muted : state]
+        let motion = model.menuBarMotion.effective(for: state, machine: model.machine,
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        if icon.motion != motion {
+            motionTimer?.invalidate()
+            motionTimer = nil
+            icon.motion = motion
+            icon.frame = motion == .steady ? nil : MenuBarFrame()
+            liveFrames.removeAll()
+            motionStartedAt = ProcessInfo.processInfo.systemUptime
+        }
+        if motion == .steady {
+            setIcon(icons[state == .standby ? .muted : state])
+        } else {
+            updateLiveFrame()
+        }
+    }
+
+    private func updateLiveFrame() {
+        guard let sharedFrame = icon.frame else { return }
+        let blinkOn = MenuBarMotion.blinkOnFraction
+        let period = MenuBarMotion.blinkPeriod
+        let progress = ((ProcessInfo.processInfo.systemUptime - motionStartedAt) / period)
+            .truncatingRemainder(dividingBy: 1)
+        let frame = progress < blinkOn ? 0 : 1
+        let phase = frame == 0 ? 0 : blinkOn
+        if sharedFrame.phase != phase { sharedFrame.phase = phase }
+        if liveFrames[frame] == nil {
+            liveFrames[frame] = Indicator.live.statusImage(style: icon.style, symbol: icon.symbol,
+                                                         motion: .blink, phase: phase)
+        }
+        setIcon(liveFrames[frame])
+        guard motionTimer == nil else { return }
+        let nextPhase = frame == 0 ? blinkOn : 1
+        let interval = max(0.001, (nextPhase - progress) * period)
+        let timer = Timer(fire: Date(timeIntervalSinceNow: interval), interval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.motionTimer = nil
+                self.updateLiveFrame()
+            }
+        }
+        motionTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func setIcon(_ image: NSImage?) {
         if item.button?.image !== image { item.button?.image = image }
+    }
+
+    private func updateHUD() {
+        let hudFeedback = model.presentation.hudFeedback?.forHUD(
+            enabled: model.showHUD, alwaysShowWhileLive: model.alwaysShowHUDWhileLive)
+        hud.update(hudFeedback, indicator: model.indicator, style: model.hudStyle,
+                   menuBarStyle: model.menuBarHUDStyle, layout: model.hudLayout, icon: icon)
+    }
+
+    private func refresh() {
+        updateMenuBarIcon()
+        let label = "\(model.snapshot.selectionSummary) · \(model.indicator.rawValue)"
         item.button?.toolTip = label
         item.button?.setAccessibilityLabel(label)
-        let presentation = model.presentation
-        let hudFeedback = presentation.hudFeedback?.forHUD(
-            enabled: model.showHUD, alwaysShowWhileLive: model.alwaysShowHUDWhileLive)
-        hud.update(hudFeedback, style: model.hudStyle, layout: model.hudLayout)
-        let feedback = presentation.feedback
+        updateHUD()
+        let feedback = model.presentation.feedback
         if let sound = sounds.next(feedback, enabled: model.playSounds,
                                    muteSound: model.muteSound, unmuteSound: model.unmuteSound) {
             model.playSound(sound)

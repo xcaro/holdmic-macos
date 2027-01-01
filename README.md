@@ -61,17 +61,19 @@ Unblocking leaves the mics muted. HoldMic restores any gain it lowered when you 
 
 The icon summarizes the state of the selected, connected mics. If HoldMic cannot verify one mic, open the menu to check each mic's status. The others still receive commands.
 
-In **Settings… → General → Menu bar icon**, choose one of six styles. Each option shows **Live** and **Muted** side by side. Choose **Outline** for a green outlined mic when live and a red slashed mic when muted. **Corner Dot** is the default. The change takes effect immediately and persists across launches. Colors adapt to light and dark backgrounds. HoldMic never measures audio levels.
+In **Settings… → General → Menu bar icon**, choose one of six styles and set **Symbol** to **Microphone** or **Waveform**. The default is **Corner Dot** with **Microphone**. Each style shows **Live** and **Muted** side by side. Use **Preview** to check any state. Changes take effect immediately and persist across launches.
+
+The red **Live** indicator stays steady while you hold to talk and during the release delay. When the mic stays open hands-free, the indicator blinks once per second by default. Set **Hands-free Live** to **Steady** to turn off blinking. The macOS **Reduce Motion** setting also keeps the indicator steady. The waves inside the Live mic are decorative. HoldMic never measures audio levels.
 
 | Menu bar icon | Meaning |
 | --- | --- |
-| Neutral mic outline | **Idle**. No mics are selected. |
-| Green mic outline or mic with sound waves and a green accent | **Live**. HoldMic has confirmed that all selected, connected mics are open. |
-| Slashed mic with a red accent | Mute confirmed. The menu shows **Standby** while Push to Talk waits for a key press, or **Muted** otherwise. |
-| Padlock | **Blocked**. Mute is confirmed and the shortcut is locked. |
-| Power button | **Disabled**. Control is off. Check the menu for mics that need to reconnect before HoldMic can restore them. |
-| Warning triangle, or a mic with a yellow exclamation badge in **Badge** | **Error**. HoldMic could not verify a selected mic's state or encountered a problem during restoration. Open the menu for details. |
-| Question mark in a diamond | **No active microphones**. All selected mics are disconnected. |
+| Hollow mic or short waveform | **Idle**. No mics are selected. |
+| Mic with sound waves or a waveform, with a red accent | **Live**. At least one selected mic is open. If some are muted, the menu shows the counts for both states. |
+| Slashed mic or waveform | Mute confirmed. The menu shows **Standby** while Push to Talk waits for a key press, or **Muted** otherwise. |
+| Amber padlock | **Blocked**. Mute is confirmed and the shortcut is locked. |
+| Gray pause symbol | **Disabled**. HoldMic has stopped controlling the mics. Restored mics may be open. Check the menu for mics waiting to reconnect. |
+| Exclamation mark inside the mic or on an orange badge | **Error**. HoldMic could not verify a mic's state or encountered a problem during restoration. Open the menu for details. |
+| Question mark inside the mic or on a badge | **No Mic**. All selected mics are disconnected. |
 
 ## Launch at login
 
@@ -87,11 +89,17 @@ Choose **Mute sound** and **Unmute sound** separately. They default to **Basso**
 
 Turn on **Always show while live** to keep the HUD visible whenever the mics are live, including in Toggle and Push to Mute modes and after choosing **Go Live** from the menu. This option is off by default. Changes take effect immediately, even if the mics are already live. Turning off **Show on-screen status** hides the HUD and preserves this preference.
 
-Under **Style**, choose **Flat**, **Frosted Glass**, **Liquid Glass**, or **Compact Glass** (just an icon and three bars). Use the inline **Preview** to compare states without changing the mic settings. HoldMic remembers your choice across launches. The animated bars indicate that the mic is live. They do not measure sound levels.
+The HUD uses the same icon style, symbol, and Live animation as the menu bar. Colors adapt to the background. If one mic is open and another has an error, both icons stay **Live** and HUDs with text show **Live · Error**.
+
+Under **Position**, choose **Menu Bar** for a rounded popover pointing to the HoldMic icon on its display. If the icon is hidden or you turn off **Menu Bar**, HoldMic returns to the last grid position and style you picked.
+
+The six grid positions apply to each display. The default is **Top center**. HoldMic keeps the HUD clear of the menu bar, camera housing, and Dock.
+
+After choosing a position, select **Flat**, **Frosted Glass**, **Liquid Glass**, or **Compact Glass** under **Style**. HoldMic remembers separate styles for the menu bar popover and the grid. **Compact Glass** gives you a smaller popover at the menu bar or just an icon and three bars on the grid. The animated bars indicate that the mic is live. They do not measure sound levels.
+
+Drag **Size** to scale both HUDs from 60% to 150% in 5% steps. The reset button restores 100%. The menu bar icon itself stays the same size. Use **Preview** to check the result without changing the mic state.
 
 **Liquid Glass** and **Compact Glass** require macOS 26 or later and a build made with Xcode 26 or later. Both follow the macOS appearance. Liquid Glass is the default when available. Otherwise, the two options are disabled and HoldMic uses **Frosted Glass** by default. If your saved style is unavailable, HoldMic shows Frosted Glass and keeps your preference for a future upgrade. **Flat** stays dark and Frosted Glass stays light.
-
-Under **Position**, pick one of six locations to see where the HUD will appear. The default is **Top center**. HoldMic saves the position separately from the style and applies it to each display, keeping the HUD clear of the menu bar, camera housing, and Dock.
 
 ## If the icon stays the same when you hold the shortcut
 

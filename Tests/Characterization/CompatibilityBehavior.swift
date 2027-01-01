@@ -9,17 +9,24 @@ func compatibilityBehavior() {
         try check(m.showHUD && !m.playSounds && !m.alwaysShowHUDWhileLive && m.delay == 0.15)
         try check(m.muteSound == .basso && m.unmuteSound == .tink)
         try check(m.hudLayout == HUDLayout() && m.hudStyle == .defaultStyle && m.menuBarStyle == .cornerDot)
+        try check(m.menuBarSymbol == .microphone && m.menuBarMotion == .blink)
+        try check(m.menuBarHUDStyle == .defaultStyle && m.hudLayout.scale == 1)
         m.setOnlyWhenAlone(false)
         m.setShortcut(.function)
         m.configure(.hybrid)
         m.hudStyle = .flat
+        m.menuBarHUDStyle = .frostedGlass
         m.hudLayout = HUDLayout(vertical: .bottom, horizontal: .right)
+        m.hudLayout.scale = 1.25
+        m.hudLayout.followsMenuBarIcon = true
         m.showHUD = false
         m.muteSound = .morse
         m.unmuteSound = .none
         m.playSounds = true
         m.alwaysShowHUDWhileLive = true
         m.menuBarStyle = .badge
+        m.menuBarSymbol = .waveform
+        m.menuBarMotion = .steady
         m.delay = 0.35
         m.setDualMute(m.snapshot.microphones[0], true)
         f.flush()
@@ -27,12 +34,16 @@ func compatibilityBehavior() {
         try check(f.defaults.data(forKey: "shortcut") != nil && f.defaults.string(forKey: "mode") == "Hybrid")
         try check(f.defaults.object(forKey: "releaseDelay") as? Double == 0.35)
         try check(f.defaults.string(forKey: "hudHorizontal") == "right" && f.defaults.string(forKey: "hudVertical") == "bottom")
+        try check(f.defaults.string(forKey: "menuBarStyle") == "badge")
+        try check(f.defaults.string(forKey: "menuBarSymbol") == "waveform" && f.defaults.string(forKey: "menuBarMotion") == "steady")
         m.stop()
         let next = try f.launch(selected: nil)
         try check(next.shortcut == .function && !next.onlyWhenAlone && next.machine.mode == .hybrid)
         try check(!next.showHUD && next.playSounds && next.alwaysShowHUDWhileLive && next.delay == 0.35)
         try check(next.muteSound == .morse && next.unmuteSound == .none)
         try check(next.hudLayout == m.hudLayout && next.hudStyle == .flat && next.menuBarStyle == .badge)
+        try check(next.menuBarSymbol == .waveform && next.menuBarMotion == .steady)
+        try check(next.menuBarHUDStyle == .frostedGlass && next.hudLayout.scale == 1.25)
     }
     test("C02 selection by UID, adding mutes Live group") { f in
         f.io.inputs = both
@@ -104,9 +115,17 @@ func compatibilityBehavior() {
         f.flush()
         try check(m.snapshot.dualMuteUIDs == ["b"])
     }
-    test("C05 retired Circle icon falls back to Corner Dot") { f in
+    test("C05 unsupported menu bar settings fall back to defaults") { f in
         f.defaults.set("circle", forKey: "menuBarStyle")
+        f.defaults.set("unknown", forKey: "menuBarSymbol")
+        f.defaults.set("unknown", forKey: "menuBarMotion")
         let m = try f.launch()
         try check(m.menuBarStyle == .cornerDot)
+        try check(m.menuBarSymbol == .microphone && m.menuBarMotion == .blink)
+    }
+    test("C06 previous Pulse preference uses Blink") { f in
+        f.defaults.set("pulse", forKey: "menuBarMotion")
+        let m = try f.launch()
+        try check(m.menuBarMotion == .blink)
     }
 }

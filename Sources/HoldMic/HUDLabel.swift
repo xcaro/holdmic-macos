@@ -5,8 +5,12 @@ import HoldMicMac
 struct HUDLabel: View {
     let state: Indicator
     let style: HUDStyle
+    var icon = MenuBarIcon()
+    var feedback: Indicator?
     var preview = false
+    var scale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var size: CGSize { style.size(at: scale) }
 
     var body: some View {
         Group {
@@ -15,130 +19,72 @@ struct HUDLabel: View {
             case .flat, .frostedGlass: classicLabel
             }
         }
+        .background {
+            // Keep the shadow outside the capsule so clear glass stays untinted.
+            Capsule()
+                .fill(.black.opacity(0.14))
+                .blur(radius: 4)
+                .offset(y: 2)
+                .overlay { Capsule().blendMode(.destinationOut) }
+                .compositingGroup()
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("HoldMic " + state.rawValue)
+        .accessibilityLabel("HoldMic " + statusTitle)
     }
 
     @ViewBuilder
     private var glassLabel: some View {
         let compact = style == .compactGlass
-        let content = HStack(spacing: 10) {
-            Image(systemName: state.symbol)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(symbolColor)
-                .frame(width: 23)
+        HStack(spacing: 10 * scale) {
+            MenuBarIconView(state: state, icon: icon, scale: 0.88 * scale)
+                .frame(width: 23 * scale)
             if !compact { title }
             waveform.foregroundStyle(Color(nsColor: .labelColor))
         }
-        .padding(.horizontal, compact ? 0 : 15)
-        .frame(width: style.size.width, height: style.size.height)
-
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) {
-            content.glassEffect(.clear, in: .capsule)
-        } else {
-            content.background(.regularMaterial, in: .capsule)
-        }
-        #else
-        content.background(.regularMaterial, in: .capsule)
-        #endif
+        .padding(.horizontal, compact ? 0 : 15 * scale)
+        .frame(width: size.width, height: size.height)
+        .hudGlass(in: .capsule)
     }
 
     private var classicLabel: some View {
-        HStack(spacing: 5) {
-            Group {
-                if state == .muted || state == .live {
-                    HUDMicrophone(muted: state == .muted)
-                        .frame(width: 21, height: 21)
-                } else {
-                    Image(systemName: state == .error ? "exclamationmark.triangle" : state.symbol)
-                        .font(.system(size: 17, weight: .semibold))
-                }
-            }
-            .foregroundStyle(accent)
-            .frame(width: 34, height: 34)
-            .background(style == .flat ? accent.opacity(0.16) : .white.opacity(0.66), in: Circle())
+        let dark = style == .flat
+        return HStack(spacing: 5 * scale) {
+            MenuBarIconView(state: state, icon: icon, dark: dark, scale: 1.05 * scale)
+                .frame(width: 34 * scale, height: 34 * scale)
+                .background(.white.opacity(dark ? 0.14 : 0.66), in: Circle())
 
             title
-                .tracking(-0.12)
+                .tracking(-0.12 * scale)
                 .foregroundStyle(style == .flat ? .white : Color(rgb: 0x151A2C))
-            waveform.foregroundStyle(accent)
+            waveform.foregroundStyle(dark ? .white : Color(rgb: 0x151A2C))
         }
-        .padding(.leading, 7)
-        .padding(.trailing, 15)
-        .frame(width: style.size.width, height: style.size.height)
+        .padding(.leading, 7 * scale)
+        .padding(.trailing, 15 * scale)
+        .frame(width: size.width, height: size.height)
         .background {
-            HUDBackdrop(style: style, preview: preview)
+            HUDBackdrop(style: style, preview: preview, size: size, outline: Capsule(style: .circular))
                 .environment(\.colorScheme, style == .flat ? .dark : .light)
         }
     }
 
+    var statusTitle: String {
+        if state == .live && feedback == .error { return "Live · Error" }
+        if state == .standby && feedback == .muted { return "Muted" }
+        return state == .noDevice ? "No Mic" : state.rawValue
+    }
+
     private var title: some View {
-        Text(state == .noDevice ? "No Mic" : state.rawValue)
-            .font(.system(size: 15, weight: .medium))
+        Text(statusTitle)
+            .font(.system(size: 15 * scale, weight: .medium))
             .lineLimit(1)
-            .minimumScaleFactor(0.85)
+            .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity)
     }
 
     private var waveform: some View {
         HUDWaveform(live: state == .live, animated: !reduceMotion && !preview)
-    }
-
-    private var symbolColor: Color {
-        switch state {
-        case .live: return .green
-        case .muted: return .red
-        case .blocked: return .yellow
-        default: return .orange
-        }
-    }
-
-    private var accent: Color {
-        let flat = style == .flat
-        switch state {
-        case .live: return Color(rgb: flat ? 0x66F6C9 : 0x006651)
-        case .muted: return Color(rgb: flat ? 0xFF7C87 : 0xB51C41)
-        case .blocked: return Color(rgb: flat ? 0xFFCE73 : 0x884703)
-        default: return Color(rgb: flat ? 0xFFA76F : 0xA43E0D)
-        }
-    }
-}
-
-// The two microphone paths share the 24-point SVG grid in the HTML preview.
-private struct HUDMicrophone: Shape {
-    let muted: Bool
-
-    func path(in rect: CGRect) -> Path {
-        var body = Path()
-        var stroke = Path()
-        let center = CGPoint(x: 12, y: 11)
-        if muted {
-            body.move(to: CGPoint(x: 7.8, y: 4))
-            body.addArc(center: CGPoint(x: 12, y: 5.6), radius: 4.5,
-                        startAngle: .degrees(201), endAngle: .degrees(360), clockwise: false)
-            body.addLine(to: CGPoint(x: 16.5, y: 12.7))
-            body.closeSubpath()
-            body.move(to: CGPoint(x: 7.5, y: 10.1))
-            body.addArc(center: CGPoint(x: 12, y: 10.8), radius: 4.5,
-                        startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
-            body.addLine(to: CGPoint(x: 12.7, y: 15.3))
-            body.closeSubpath()
-            stroke.move(to: CGPoint(x: 3, y: 3))
-            stroke.addLine(to: CGPoint(x: 21, y: 21))
-            stroke.move(to: CGPoint(x: 20, y: 11))
-            stroke.addArc(center: center, radius: 8, startAngle: .zero, endAngle: .degrees(25), clockwise: false)
-        } else {
-            body.addRoundedRect(in: CGRect(x: 7.5, y: 1.1, width: 9, height: 14),
-                                cornerSize: CGSize(width: 4.5, height: 4.5))
-        }
-        stroke.move(to: CGPoint(x: 4, y: 11))
-        stroke.addArc(center: center, radius: 8, startAngle: .degrees(180),
-                      endAngle: .degrees(muted ? 61 : 0), clockwise: true)
-        stroke.move(to: CGPoint(x: 12, y: 19))
-        stroke.addLine(to: CGPoint(x: 12, y: 22))
-        body.addPath(stroke.strokedPath(StrokeStyle(lineWidth: 2.05, lineCap: .round)))
-        return body.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24))
+            .scaleEffect(scale)
+            .frame(width: 15 * scale, height: 22 * scale)
     }
 }
 

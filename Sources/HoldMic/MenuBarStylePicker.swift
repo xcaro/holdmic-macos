@@ -4,13 +4,15 @@ import HoldMicMac
 
 struct MenuBarStylePicker: View {
     @Binding var selection: MenuBarStyle
+    @Binding var symbol: MenuBarSymbol
+    @Binding var motion: MenuBarMotion
     @Environment(\.colorScheme) private var scheme
-    @State private var sample: Indicator = .muted
+    @State private var sample: Indicator = .live
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SettingsPreview(sample: $sample) {
-                menuBarPreview
+                MenuBarPreview(state: sample, icon: MenuBarIcon(style: selection, symbol: symbol, motion: motion))
             }
 
             HStack(spacing: 6) {
@@ -20,26 +22,24 @@ struct MenuBarStylePicker: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Menu bar icon style")
-        }
-    }
 
-    private var menuBarPreview: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "apple.logo")
-            Spacer(minLength: 8)
-            Image(nsImage: sample.statusImage(style: selection, dark: true))
-                .frame(width: 26, height: 20)
-            Image(systemName: "wifi")
-            Image(systemName: "magnifyingglass")
-            Text("Thu 9:41 AM")
-                .monospacedDigit()
+            HStack(spacing: 16) {
+                Picker("Symbol", selection: $symbol) {
+                    ForEach(MenuBarSymbol.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                Spacer(minLength: 0)
+                Picker("Hands-free Live", selection: $motion) {
+                    ForEach(MenuBarMotion.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .help("Choose how the menu bar icon moves when the microphone stays open.")
+                .onChange(of: motion) { _, _ in sample = .live }
+            }
+            .pickerStyle(.menu)
         }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 12)
-        .frame(height: 28)
-        .background(.black.opacity(0.28))
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func option(_ style: MenuBarStyle) -> some View {
@@ -51,8 +51,8 @@ struct MenuBarStylePicker: View {
         } label: {
             VStack(spacing: 5) {
                 HStack(spacing: 4) {
-                    Image(nsImage: Indicator.live.statusImage(style: style, dark: scheme == .dark))
-                    Image(nsImage: Indicator.muted.statusImage(style: style, dark: scheme == .dark))
+                    Image(nsImage: Indicator.live.statusImage(style: style, dark: scheme == .dark, symbol: symbol))
+                    Image(nsImage: Indicator.muted.statusImage(style: style, dark: scheme == .dark, symbol: symbol))
                 }
                 .accessibilityHidden(true)
                 Text(style.title)
