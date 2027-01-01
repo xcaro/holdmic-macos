@@ -16,12 +16,16 @@ final class Fixture {
     let helper = FakeWatchdog()
     var watchdog: WatchdogController!
     var audio: AudioSession!
-    func launch(selected: [String: String]? = ["a": "A"]) throws -> Model {
-        if let selected { defaults.set(selected, forKey: "controlledInputs") }
+    func prepareSession() throws {
         audio = try AudioSession(folder: folder, defaults: defaults, hardware: io,
                                  observe: { [observer] _, _ in observer }, clock: clock.read,
                                  wait: clock.advance, automatic: false)
         watchdog = WatchdogController(automatic: false, clock: clock.read, launch: helper.launch)
+    }
+
+    func launch(selected: [String: String]? = ["a": "A"]) throws -> Model {
+        if let selected { defaults.set(selected, forKey: "controlledInputs") }
+        try prepareSession()
         let model = try Model(folder: folder, defaults: defaults, session: audio,
                               keys: keys, clock: clock.read, automatic: false, watchdog: watchdog)
         model.confirmDeselect = { true }

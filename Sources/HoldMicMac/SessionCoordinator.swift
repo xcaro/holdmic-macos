@@ -7,12 +7,8 @@ public final class SessionCoordinator: ObservableObject {
     private let keys: ShortcutSource
     private let watchdog: WatchdogController
     private var protectionStart: UInt64 = 0
-    @Published private var watchdogReport: (session: UUID?, status: WatchdogStatus) = (nil, .off)
-    public var watchdogStatus: WatchdogStatus {
-        guard enabled, privacyEnabled, snapshot.requestID >= protectionStart,
-              let session = snapshot.watchdogSession, session == watchdogReport.session else { return .off }
-        return watchdogReport.status
-    }
+    private var watchdogReport: (session: UUID?, status: WatchdogStatus) = (nil, .off)
+    @Published public private(set) var watchdogStatus = WatchdogStatus.off
     @Published public private(set) var privacyEnabled: Bool
     public var privacyRecovered: Bool { audio.privacyRecovered }
     private let defaults: UserDefaults
@@ -96,6 +92,7 @@ public final class SessionCoordinator: ObservableObject {
         keys.send = { [weak self] event in self?.send(event) }
         self.watchdog.changed = { [weak self] session, status in
             self?.watchdogReport = (session, status)
+            self?.refreshWatchdogStatus()
             self?.changed()
         }
         audio.start(target: machine.target, watchdog: self.watchdog) { [weak self] result in
@@ -125,7 +122,16 @@ public final class SessionCoordinator: ObservableObject {
         self.timer = timer
     }
 
+    // Either queue can report first. Publish only after both report the same session.
+    private func refreshWatchdogStatus() {
+        let current = enabled && privacyEnabled && snapshot.requestID >= protectionStart &&
+            snapshot.watchdogSession != nil && snapshot.watchdogSession == watchdogReport.session
+        let status = current ? watchdogReport.status : .off
+        if watchdogStatus != status { watchdogStatus = status }
+    }
+
     private func refreshPresentation() {
+        refreshWatchdogStatus()
         presentation.update(machine: machine, snapshot: snapshot, now: now, current: snapshot.requestID == requestID)
         changed()
     }
@@ -339,6 +345,7 @@ public final class SessionCoordinator: ObservableObject {
             return
         }
         privacyEnabled = enabled
+        refreshWatchdogStatus()
         defaults.set(enabled, forKey: "privacyEnabled")
         changed()
     }
@@ -364,8 +371,8 @@ public final class SessionCoordinator: ObservableObject {
         requestID &+= 1
         protectionStart = requestID
         audio.disableAndRestore(requestID: requestID)
-        refreshKeys()
         refreshPresentation()
+        refreshKeys()
     }
 
     public func stop(reason: TerminationReason) {
