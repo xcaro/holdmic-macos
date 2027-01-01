@@ -8,9 +8,10 @@ final class FakeSystemEvents: ShortcutSource {
     var paused = false
     var send: (TalkMachine.Event) -> Void = { _ in }
     var sessionIssue: String?
+    var canListen = true
     var listening = false
     var registered = false
-    func start(request: Bool) { listening = true }
+    func start(request: Bool) { listening = canListen }
     func stop() { listening = false }
     func auditHeldKey() {}
     func resetHold() {}

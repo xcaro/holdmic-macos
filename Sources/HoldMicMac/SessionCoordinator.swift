@@ -117,9 +117,23 @@ public final class SessionCoordinator: ObservableObject {
         }
         refreshKeys()
         guard automatic else { return }
-        let timer = Timer(timeInterval: 0.015, repeats: true) { [weak self] _ in self?.tick() }
+        let timer = Timer(timeInterval: 0.015, target: TickTarget(self), selector: #selector(TickTarget.fire(_:)),
+                          userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    // A scheduled timer retains its target. Keep the session weak and handle
+    // deadlines synchronously in the main run loop, including modal tracking.
+    private final class TickTarget {
+        weak var session: SessionCoordinator?
+
+        init(_ session: SessionCoordinator) { self.session = session }
+
+        @MainActor @objc func fire(_ timer: Timer) {
+            guard let session else { timer.invalidate(); return }
+            session.tick()
+        }
     }
 
     // Either queue can report first. Publish only after both report the same session.
@@ -197,7 +211,7 @@ public final class SessionCoordinator: ObservableObject {
         changed()
     }
 
-    private func tick() {
+    @MainActor private func tick() {
         if enabled && !recovering && !confirming && machine.intent != .blocked {
             keys.auditHeldKey()
         }

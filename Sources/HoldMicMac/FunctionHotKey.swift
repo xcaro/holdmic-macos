@@ -1,5 +1,6 @@
 import Carbon.HIToolbox
 import CoreGraphics
+import os
 
 extension Shortcut {
     var carbonModifiers: UInt32 {
@@ -16,7 +17,7 @@ extension Shortcut {
 // Without a listen-only tap, ask macOS for just the selected F key.
 // Keep this registration non-exclusive and remove it while recording.
 final class FunctionHotKey {
-    private static var nextID: UInt32 = 0
+    private static let nextID = OSAllocatedUnfairLock(initialState: UInt32(0))
     private let id: EventHotKeyID
     private var handler: EventHandlerRef?
     private var registration: EventHotKeyRef?
@@ -25,8 +26,11 @@ final class FunctionHotKey {
 
     init?(_ shortcut: Shortcut, send: @escaping (Shortcut.Edge) -> Void) {
         guard shortcut.isFunctionKey else { return nil }
-        Self.nextID &+= 1
-        id = EventHotKeyID(signature: 0x484D6963, id: Self.nextID) // HMic
+        let identifier = Self.nextID.withLock { counter in
+            counter &+= 1
+            return counter
+        }
+        id = EventHotKeyID(signature: 0x484D6963, id: identifier) // HMic
         self.send = send
         var types = [kEventHotKeyPressed, kEventHotKeyReleased].map {
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
