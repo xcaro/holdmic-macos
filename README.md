@@ -45,7 +45,9 @@ The first time you open Settings after launch, HoldMic shows **Controls** if you
    - **Push to Talk** opens the mics while you hold the key and mutes them after a configurable delay of 0–2 seconds when you release it.
    - **Push to Mute** starts muted. Press and release once to go live. Then hold to mute and release to go live again.
    - **Toggle** switches between live and muted once per press.
-5. **Block or restore your mics.** Choose **Block Selected Mics** to keep the mics muted and lock the shortcut. With Privacy Mode off, you can still change the selection or turn **Control all microphones** on or off. Newly selected mics are blocked immediately. Removing a mic follows the same confirmation flow and can unmute it. The group stays locked even when empty. **Unblock** unlocks the shortcut and leaves the selected mics muted. **Disable and Restore** stops the shortcut and restores the original mute and volume settings. **Quit and Restore** restores those settings and exits. **Restoring a mic can unmute it if it was open originally.** Both commands work while Blocked and remember Blocked for the next enabled session. Only Unblock clears it.
+5. **Block or restore your mics.** Choose **Block Selected Mics** to keep the mics muted and lock the shortcut. With Privacy Mode off, you can still change the selection or turn **Control all microphones** on or off. Newly selected mics are blocked immediately. Removing a mic follows the same confirmation flow and can unmute it. The group stays locked even when empty. **Unblock** unlocks the shortcut and leaves the selected mics muted.
+
+   **Disable and Restore** stops the shortcut. **Quit and Restore** exits HoldMic. Both commands authorize restoring original mute and gain settings for **all connected mics with saved settings**, including those waiting for restore outside the group. **This can unmute them.** Offline mics keep their saved settings and still require a restore decision when they reconnect. Both commands work while Blocked and remember the lock for the next enabled session. Only **Unblock** clears it.
 
 ### Dual mute
 
@@ -173,7 +175,7 @@ On launch after interruption, Privacy checks mute and reports the result in the 
 
 ## Recovery and reconnect
 
-A known logout, shutdown or restart normally restores connected controlled inputs. Blocked takes priority and preserves mute and originals. Sleep, session loss, a cancelled shutdown and unknown termination request mute. Hardware can reset before HoldMic runs again.
+A known logout, shutdown or restart normally restores connected controlled inputs. This automatic restore excludes mics waiting for your decision. Blocked takes priority and preserves mute and originals. Sleep, session loss, a cancelled shutdown and unknown termination request mute. Hardware can reset before HoldMic runs again.
 
 A new or returning input must be muted and verified before it can open. If verification fails, HoldMic reports an error for that mic and does not ask it to open. Other mics keep working. Mics waiting for restore never join Live automatically.
 
