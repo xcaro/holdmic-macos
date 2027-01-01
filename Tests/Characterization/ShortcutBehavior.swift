@@ -2,6 +2,53 @@ import HoldMicCore
 
 func shortcutBehavior() {
     for mode in Mode.allCases {
+        test("K04 \(mode) timeout, stale release and a remembered block require a fresh press") { f in
+            f.defaults.set(mode.rawValue, forKey: "mode")
+            let m = try f.launch()
+            f.keys.send(.down)
+            f.flush()
+            f.clock.advance(120)
+            m.send(.timer)
+            f.keys.send(.up)
+            f.flush()
+            try check(m.machine.pressedAt == nil && m.machine.deadline == nil)
+            try check(m.snapshot.audio == .muted && m.presentation.feedback?.state == .muted)
+            m.send(.block)
+            f.flush()
+            try check(m.indicator == .blocked && m.snapshot.dualMutedUIDs == ["a"])
+            m.disableAndRestore()
+            f.flush()
+            m.send(.enable)
+            f.flush()
+            try check(m.indicator == .blocked && !f.keys.listening)
+            f.io.writes = []
+            m.send(.unblock)
+            f.keys.send(.up)
+            f.flush()
+            try check(m.machine.target == .muted && m.snapshot.audio == .muted)
+            try check(!f.io.writes.contains(.init("a", mute, 0)) && f.io.levels["a"]?[gain] == 0)
+        }
+    }
+    test("K05 re-press cancels the pending mute and Secure Input invalidates the release") { f in
+        let m = try f.launch()
+        f.keys.send(.down)
+        f.flush()
+        f.keys.send(.up)
+        f.clock.advance(0.10)
+        f.keys.send(.down)
+        f.clock.advance(0.10)
+        m.send(.timer)
+        f.flush()
+        try check(m.machine.deadline == nil && m.indicator == .live)
+        f.keys.interrupt("Secure Input")
+        f.keys.send(.up)
+        f.flush()
+        try check(m.snapshot.audio == .muted && m.presentation.feedback?.state == .muted)
+        f.keys.send(.down)
+        f.flush()
+        try check(m.shortcutIssue == "Secure Input" && f.io.levels["a"]?[mute] == 1)
+    }
+    for mode in Mode.allCases {
         test("K01 \(mode) down, release, interrupt and stale up") { _ in
             var m = TalkMachine(mode: mode)
             m.handle(.down, now: 1)
