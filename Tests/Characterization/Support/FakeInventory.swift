@@ -14,7 +14,10 @@ let empty = Inventory(devices: [])
 import HoldMicMac
 
 extension FakeControlIO: AudioHardware {
-    func inventory() -> Inventory { inputs }
+    func inventory() -> Inventory {
+        beforeInventory?()
+        return inputs
+    }
 }
 
 final class FakeInventory: InventoryObserver {

@@ -2,6 +2,26 @@ import Foundation
 @testable import HoldMicCore
 
 func recoveryBehavior() {
+    test("A2 corruption during the final reconnect scan prevents the opening write") { f in
+        f.defaults.set(true, forKey: "controlAllInputs")
+        let m = try f.launch()
+        m.send(.open)
+        f.flush()
+        let broken = Data("{broken".utf8)
+        var scansAfterMute = 0
+        var changed = false
+        f.io.writes = []
+        f.io.beforeInventory = { [weak io = f.io, file = f.file] in
+            guard io?.writes.last == .init("b", mute, 1) else { return }
+            scansAfterMute += 1
+            if scansAfterMute == 2 { changed = (try? broken.write(to: file)) != nil }
+        }
+        f.flush(both)
+        f.flush()
+        try check(changed && f.io.writes == [.init("b", mute, 1)])
+        try check(m.indicator == .error && m.snapshot.connections.isEmpty)
+        try check(try Data(contentsOf: f.file) == broken)
+    }
     test("A9 a failed restore takes priority over Disabled until successful retry") { f in
         let m = try f.launch()
         f.io.rejected = [mute]
