@@ -171,9 +171,10 @@ final class MicrophoneController {
                 if before.values[key] != value { failures.append("Cannot restore \(key.kind)") }
                 continue
             }
-            try log.verifyFile()
-            // An interruption can arrive while the previous HAL call is in flight.
+            // Reconnect admission may itself query HAL. Verify the journal
+            // after that round trip, immediately before the write.
             guard mayOpen(device) else { throw ControlFailure("Live request expired") }
+            try log.verifyFile()
             do {
                 try io.write(value, to: key, on: device)
                 lastWrite[device.uid] = now

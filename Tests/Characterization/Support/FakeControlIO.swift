@@ -16,6 +16,7 @@ final class FakeControlIO: ControlIO {
     }
     var levels: [String: [Control: Float]] = ["a": [mute: 0, gain: 0.75], "b": [mute: 0, gain: 0.5]]
     var inputs = one
+    var beforeInventory: (() -> Void)?
     var ignored: Set<Control> = []
     var rejected: Set<Control> = []
     var rejectedByUID: [String: Set<Control>] = [:]
