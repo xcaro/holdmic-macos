@@ -26,7 +26,7 @@ public struct MicrophonePresentation {
         }
 
         if let deadline, now < deadline {
-            if !current && indicator != .live && snapshot.deviceStates.values.contains(.live) {
+            if !current && indicator != .live && snapshot.hasLiveInput {
                 indicator = .live
                 hudFeedback = nil
                 return
@@ -53,7 +53,7 @@ public struct MicrophonePresentation {
         deadline = nil
         guard current else {
             hudFeedback = nil
-            indicator = snapshot.deviceStates.values.contains(.live) ? .live : .error
+            indicator = snapshot.hasLiveInput ? .live : .error
             return
         }
         indicator = target == .blocked && snapshot.target != .blocked

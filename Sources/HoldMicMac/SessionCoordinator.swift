@@ -1,12 +1,6 @@
 import AppKit
 import HoldMicCore
 
-public extension Snapshot {
-    var controlledInputs: [InputDevice] {
-        inventory.devices.filter { selection.names[$0.uid] != nil }
-    }
-}
-
 /// Main-run-loop commands and snapshots. Only AudioSession touches the HAL.
 public final class SessionCoordinator: ObservableObject {
     private let audio: AudioSession
@@ -43,7 +37,7 @@ public final class SessionCoordinator: ObservableObject {
 
     public var indicator: Indicator {
         if machine.intent == .standby && !listening && !registered && !shortcut.canPoll && snapshot.audio == .muted { return .error }
-        if snapshot.deviceStates.values.contains(.live) { return .live }
+        if snapshot.hasLiveInput { return .live }
         return presentation.indicator
     }
     public var enabled: Bool { machine.intent != .disabled }
@@ -100,7 +94,7 @@ public final class SessionCoordinator: ObservableObject {
             // Superseded requests cannot confirm the new command. A verified
             // open still invalidates the previous mute, including per-mic rows.
             if result.requestID != self.requestID {
-                if result.deviceStates.values.contains(.live) {
+                if result.hasLiveInput {
                     self.snapshot = result
                     self.refreshPresentation()
                 }
