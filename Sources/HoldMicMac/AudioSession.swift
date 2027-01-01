@@ -2,7 +2,7 @@ import Foundation
 import HoldMicCore
 import HoldMicAudio
 
-public struct Snapshot: Equatable {
+public struct Snapshot: Equatable, Sendable {
     public var target = Target.restore
     public var controlAllInputs = false
     public var globalDualMute = false

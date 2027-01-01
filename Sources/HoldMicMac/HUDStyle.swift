@@ -1,6 +1,6 @@
 import Foundation
 
-public enum HUDStyle: String, CaseIterable {
+public enum HUDStyle: String, CaseIterable, Sendable {
     case flat, frostedGlass, liquidGlass, compactGlass
 
     public static let defaultStyle: Self = Self.liquidGlass.isAvailable ? .liquidGlass : .frostedGlass

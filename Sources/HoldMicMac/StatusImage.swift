@@ -1,7 +1,7 @@
 import AppKit
 import HoldMicCore
 
-public enum MenuBarStyle: String, CaseIterable {
+public enum MenuBarStyle: String, CaseIterable, Sendable {
     case cornerDot, sideDot, rounded, underline, badge, outline
 
     public static let defaultStyle = Self.cornerDot

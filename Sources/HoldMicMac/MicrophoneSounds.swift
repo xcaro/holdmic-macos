@@ -1,7 +1,7 @@
 import AppKit
 import HoldMicCore
 
-public enum MicrophoneSound: String, CaseIterable {
+public enum MicrophoneSound: String, CaseIterable, Sendable {
     case basso = "Basso"
     case bottle = "Bottle"
     case morse = "Morse"

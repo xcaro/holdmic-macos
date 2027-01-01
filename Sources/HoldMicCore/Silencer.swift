@@ -1,7 +1,7 @@
 import Foundation
 
-public enum Target { case muted, blocked, live, restore }
-public enum AudioState: Equatable {
+public enum Target: Sendable { case muted, blocked, live, restore }
+public enum AudioState: Equatable, Sendable {
     case muted, live, mixed, disabled, idle, noDevice, error([String])
 }
 
