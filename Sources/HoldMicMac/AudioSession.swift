@@ -173,11 +173,13 @@ public final class AudioSession {
             appliedGeneration = generation
             guard !stopped, newTarget != .restore else { return }
             self.requestID = requestID
-            if newTarget == .live && (blocked || recovering || prepared != nil) { return }
-            if newTarget == .live && keepingPrivacyLive { audit(); return }
+            if newTarget == .live {
+                guard !blocked, !recovering, prepared == nil else { return }
+                if keepingPrivacyLive { audit(); return }
+            }
             if target == .restore { sessionID = UUID() }
             if newTarget == .blocked { blocked = true }
-            if newTarget == .muted && target == .blocked { blocked = false }
+            if newTarget == .muted, target == .blocked { blocked = false }
             target = newTarget
             grants.clear()
             audit(open: newTarget == .live ? connections : nil, epoch: epoch)
@@ -220,7 +222,10 @@ public final class AudioSession {
             guard !stopped, !recovering, allInputs == nil, let inventory = last?.inventory else { return }
             guard controlled || !inventory.devices.contains(where: { $0.uid == uid }) else { return }
             manualSelection.set(uid, controlled: controlled, in: inventory)
-            if controlled && target == .live { target = .muted; grants.clear() }
+            if controlled, target == .live {
+                target = .muted
+                grants.clear()
+            }
             saveSelection()
             audit()
         }
@@ -485,8 +490,7 @@ public final class AudioSession {
         queue.async { [self] in
             guard !stopped, let pending = prepared, pending.change == change else { return }
             prepared = nil
-            guard !recovering, change != .leavePrivacy || target != .blocked,
-                  let confirmed else { audit(); return }
+            guard !recovering, let confirmed else { audit(); return }
             switch change {
             case .input(let uid):
                 manualSelection.set(uid, controlled: false, in: last?.inventory ?? Inventory(devices: []))
@@ -495,6 +499,7 @@ public final class AudioSession {
                 allInputs = nil
                 defaults.set(false, forKey: controlAllKey)
             case .leavePrivacy:
+                guard target != .blocked else { audit(); return }
                 privacy = false
                 grants.cancelReconnect()
                 if !defaults.bool(forKey: controlAllKey) { allInputs = nil }
