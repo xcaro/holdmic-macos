@@ -223,7 +223,7 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     public var canToggleAllInputs: Bool {
-        !privacyEnabled && !recovering && !confirming && !stopped && !(snapshot.controlAllInputs && machine.intent == .blocked)
+        !privacyEnabled && !recovering && !confirming && !stopped
     }
 
     public func setControlAllInputs(_ value: Bool, confirm: ([InputDevice]) -> Bool) {
@@ -249,7 +249,7 @@ public final class SessionCoordinator: ObservableObject {
 
     @discardableResult
     private func deselect(_ change: AudioSession.Deselection, confirm: ([InputDevice]) -> Bool) -> Bool {
-        guard machine.intent != .blocked, let devices = audio.prepareDeselect(change) else { return false }
+        guard let devices = audio.prepareDeselect(change) else { return false }
         if devices.isEmpty || !enabled {
             audio.finishDeselect(change, confirmed: [])
             return true

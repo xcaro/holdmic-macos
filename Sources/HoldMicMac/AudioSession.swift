@@ -218,7 +218,7 @@ public final class AudioSession {
         queue.async { [self] in
             appliedGeneration = generation
             guard !stopped, !recovering, allInputs == nil, let inventory = last?.inventory else { return }
-            guard controlled || (target != .blocked && !inventory.devices.contains { $0.uid == uid }) else { return }
+            guard controlled || !inventory.devices.contains(where: { $0.uid == uid }) else { return }
             manualSelection.set(uid, controlled: controlled, in: inventory)
             if controlled && target == .live { target = .muted; grants.clear() }
             saveSelection()
@@ -303,8 +303,8 @@ public final class AudioSession {
         target == .restore ? .inactive : (recovering ? .recovering : .active)
     }
 
-    private func reconcile(_ inputs: Inventory, owned: Set<String>, epoch: UInt64?,
-                           generation: UInt64) -> AudioState {
+    private func reconcile(_ inputs: Inventory, owned: Set<String>, arrivals: Set<String>,
+                           epoch: UInt64?, generation: UInt64) -> AudioState {
         var targets = Dictionary(uniqueKeysWithValues: owned.map {
             ($0, target == .blocked ? Target.blocked : (grants.live.contains($0) ? .live : .muted))
         })
@@ -317,28 +317,45 @@ public final class AudioSession {
             guard let epoch else { return true }
             return self.commandLock.withLock { self.interruption == epoch }
         }
+        guard target == .live, !keepingPrivacyLive, !recovering, prepared == nil else { return state }
         let verified = silencer.deviceStates
-        guard target == .live, !privacy, !recovering, prepared == nil,
-              let candidate = grants.eligibleDefault(in: inputs, states: verified, now: clock()) else {
+        let candidates: [InputDevice]
+        if allInputs != nil {
+            candidates = inputs.devices.filter { arrivals.contains($0.uid) && verified[$0.uid] == .muted }
+        } else if let input = grants.eligibleDefault(in: inputs, states: verified, now: clock()) {
+            candidates = [input]
+        } else {
             return state
         }
+        guard !candidates.isEmpty, verified.values.contains(.live) else { return state }
 
-        // Recheck the default, identity, deadline and cancellation at the point of opening.
-        targets[candidate.uid] = .live
-        var admitted = false
+        // Verify the new connection first. Recheck its identity, a surviving
+        // Live input and any intervening command before each opening write.
+        for candidate in candidates { targets[candidate.uid] = .live }
+        var admitted = Set<String>()
         let joined = apply { device in
             let current = self.hardware.inventory()
-            admitted = device == candidate && current.devices == inputs.devices &&
-                self.grants.eligibleDefault(in: current, states: verified, now: self.clock()) == candidate &&
-                self.commandLock.withLock { self.commandGeneration == generation }
-            return admitted
+            let eligible: Bool
+            if self.allInputs != nil {
+                eligible = current.devices.contains(device) && current.devices.contains {
+                    verified[$0.uid] == .live && inputs.devices.contains($0)
+                }
+            } else {
+                eligible = current.devices == inputs.devices &&
+                    self.grants.eligibleDefault(in: current, states: verified, now: self.clock()) == device
+            }
+            guard eligible, self.commandLock.withLock({ self.commandGeneration == generation }) else {
+                admitted.remove(device.uid)
+                return false
+            }
+            admitted.insert(device.uid)
+            return true
         }
-        guard admitted else {
-            targets[candidate.uid] = .muted
-            return apply()
+        for candidate in candidates {
+            if admitted.contains(candidate.uid) { grants.admit(candidate) }
+            else { targets[candidate.uid] = .muted }
         }
-        grants.admit(candidate)
-        return joined
+        return admitted.count == candidates.count ? joined : apply()
     }
 
     private func audit(open: [String: UUID]? = nil, epoch: UInt64? = nil, ending: TerminationReason? = nil) {
@@ -367,16 +384,17 @@ public final class AudioSession {
             let waiting = log.journal.waiting
             let eligible = selected.subtracting(waiting)
             observer.watch(inputs, selectedUIDs: selected.union(waiting))
+            let previous = grants.connections
             grants.observe(inputs, eligible: eligible, now: clock())
-            if privacy { grants.cancelReconnect() }
+            let arrivals = Set(grants.connections.compactMap { previous[$0.key] != $0.value ? $0.key : nil })
+            if allInputs != nil { grants.cancelReconnect() }
             if let open {
-                // A newly discovered input must not inherit an earlier Live request,
-                // even if it disconnects and returns as the default input.
                 let members = manualSelection.uids.union(open.keys).intersection(eligible)
                 grants.open(open, selected: members)
             }
             if target == .live && grants.live.isEmpty { target = .muted }
-            result.audio = reconcile(inputs, owned: selected.union(waiting), epoch: epoch, generation: generation)
+            result.audio = reconcile(inputs, owned: selected.union(waiting), arrivals: arrivals,
+                                     epoch: epoch, generation: generation)
             result.awaitingReadback = silencer.awaitingReadback
             result.dualMutedUIDs = silencer.dualMutedUIDs
             result.deviceStates = silencer.deviceStates
@@ -427,7 +445,7 @@ public final class AudioSession {
         let generation = invalidateAdmission()
         return queue.sync {
             appliedGeneration = generation
-            guard !stopped, !recovering, target != .blocked, prepared == nil else { return nil }
+            guard !stopped, !recovering, prepared == nil else { return nil }
             let removing: Set<String>
             switch change {
             case .input(let uid):
@@ -437,7 +455,7 @@ public final class AudioSession {
                 guard !privacy, let allInputs else { return nil }
                 removing = allInputs.uids.subtracting(manualSelection.uids)
             case .leavePrivacy:
-                guard privacy, let allInputs else { return nil }
+                guard privacy, target != .blocked, let allInputs else { return nil }
                 removing = defaults.bool(forKey: controlAllKey) ? [] : allInputs.uids.subtracting(manualSelection.uids)
             }
             prepared = (change, [:])
@@ -454,7 +472,8 @@ public final class AudioSession {
         queue.async { [self] in
             guard !stopped, let pending = prepared, pending.change == change else { return }
             prepared = nil
-            guard !recovering, target != .blocked, let confirmed else { audit(); return }
+            guard !recovering, change != .leavePrivacy || target != .blocked,
+                  let confirmed else { audit(); return }
             switch change {
             case .input(let uid):
                 manualSelection.set(uid, controlled: false, in: last?.inventory ?? Inventory(devices: []))

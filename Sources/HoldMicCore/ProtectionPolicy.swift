@@ -19,7 +19,7 @@ public enum ProtectionPolicy {
         journal.enabled && (journal.lifecycle == .active || journal.lifecycle == .recovering)
     }
 
-    public static func canToggle(selected: Bool, available: Bool, intent: TalkMachine.Intent) -> Bool {
-        selected ? intent != .blocked : available
+    public static func canToggle(selected: Bool, available: Bool, intent _: TalkMachine.Intent) -> Bool {
+        selected || available
     }
 }

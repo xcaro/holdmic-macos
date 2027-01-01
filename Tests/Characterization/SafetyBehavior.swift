@@ -16,6 +16,129 @@ private func twoLive(_ f: Fixture) throws -> Model {
 }
 
 func safetyBehavior() {
+    test("D2 a stale join cannot open a replacement or survive a queued Mute") { f in
+        f.defaults.set(true, forKey: "controlAllInputs")
+        let m = try f.launch()
+        m.send(.open)
+        f.flush()
+        f.io.beforeRead = { [weak io = f.io] uid, _ in
+            guard uid == "b" else { return }
+            io?.inputs = primaryB
+            io?.beforeRead = nil
+        }
+        f.flush(both)
+        try check(!f.io.writes.contains(.init("b", mute, 0)))
+        f.flush(one)
+        f.io.beforeRead = { [weak io = f.io, weak audio = f.audio, requestID = m.snapshot.requestID] uid, _ in
+            guard uid == "b" else { return }
+            io?.beforeRead = nil
+            audio?.set(.muted, requestID: requestID)
+        }
+        f.flush(both)
+        f.flush()
+        try check(!f.io.writes.contains(.init("b", mute, 0)) && m.snapshot.audio == .muted)
+    }
+    test("D2 Block covers a new and returning mic with Control all") { f in
+        f.defaults.set(true, forKey: "controlAllInputs")
+        let m = try f.launch()
+        m.send(.block)
+        f.flush(both)
+        try check(m.snapshot.dualMutedUIDs == ["a", "b"] && m.indicator == .blocked)
+        f.flush(one)
+        f.io.levels["b"] = [mute: 0, gain: 0.5]
+        f.flush(secondaryB)
+        try check(f.io.levels["b"] == [mute: 1, gain: 0] && m.indicator == .blocked)
+        try check(!f.io.writes.contains(.init("b", mute, 0)))
+    }
+    for privacy in [false, true] {
+        test("D2 non-default arrivals follow Live independently, privacy=\(privacy)") { f in
+            f.defaults.set(privacy, forKey: "privacyEnabled")
+            f.defaults.set(true, forKey: "controlAllInputs")
+            let m = try f.launch()
+            m.send(.open)
+            f.flush()
+            f.io.rejectedByUID["b"] = [mute, gain]
+            f.io.levels["c"] = [mute: 0, gain: 0.4]
+            let three = Inventory(devices: [a, b, mic("c", object: 3)])
+            try f.io.checkVerifiedJoin("c", dual: privacy) { f.flush(three) }
+            guard case .error = m.snapshot.audio, case .error = m.snapshot.deviceStates["b"] else {
+                throw Failure("unconfirmed B")
+            }
+            try check(!f.io.writes.contains(.init("b", mute, 0)))
+            try check(m.snapshot.deviceStates["a"] == .live && m.snapshot.deviceStates["c"] == .live)
+            f.flush(one)
+            f.io.rejectedByUID = [:]
+            f.clock.advance(10)
+            try f.io.checkVerifiedJoin("b", dual: privacy) { f.flush(secondaryB) }
+            try check(m.snapshot.audio == .live)
+        }
+        test("D2 a successful set without mute readback cannot authorize Live, privacy=\(privacy)") { f in
+            f.defaults.set(privacy, forKey: "privacyEnabled")
+            f.defaults.set(true, forKey: "controlAllInputs")
+            let m = try f.launch()
+            m.send(.open)
+            f.flush()
+            f.io.ignored = [mute, gain]
+            f.io.writes = []
+            f.flush(both)
+            try check(f.io.writes.contains(.init("b", mute, 1)))
+            try check(!f.io.writes.contains(.init("b", mute, 0)) && !f.io.writes.contains(.init("b", gain, 0.5)))
+            guard case .error = m.snapshot.audio else { throw Failure("ignored mute") }
+            try check(m.indicator == .live && m.hudFeedback?.state == .error)
+        }
+    }
+    test("D2 a new unselected default input is untouched when Control all is off") { f in
+        let m = try f.launch()
+        m.send(.open)
+        f.flush()
+        f.flush(primaryB)
+        f.flush(one)
+        f.flush(secondaryB)
+        try check(m.snapshot.selection.uids == ["a"] && m.snapshot.audio == .live)
+        try check(!f.io.writes.contains { $0.uid == "b" })
+    }
+    test("D2 Block survives adding, cancelling, restoring and an empty group") { f in
+        f.io.inputs = both
+        let m = try f.launch()
+        m.send(.block)
+        f.flush()
+        try check(m.canToggle(m.snapshot.microphones[1]))
+        m.setControlled(m.snapshot.microphones[1], true)
+        f.flush()
+        try check(m.snapshot.dualMutedUIDs == ["a", "b"] && m.indicator == .blocked)
+        var confirmedMute = false
+        m.confirmDeselect = {
+            confirmedMute = f.io.levels["b"] == [mute: 1, gain: 0]
+            return false
+        }
+        m.setControlled(m.snapshot.microphones[1], false)
+        f.flush()
+        try check(confirmedMute && m.snapshot.selection.uids == ["a", "b"] && m.indicator == .blocked)
+        m.confirmDeselect = { true }
+        m.setControlled(m.snapshot.microphones[1], false)
+        f.flush()
+        try check(f.io.levels["b"] == [mute: 0, gain: 0.5] && m.snapshot.dualMutedUIDs == ["a"])
+        m.setControlled(m.snapshot.microphones[0], false)
+        f.flush()
+        try check(m.snapshot.selection.uids.isEmpty && m.machine.intent == .blocked && !f.keys.listening)
+        try check(f.defaults.bool(forKey: "blocked") && m.indicator == .idle)
+        try check(try RecoveryLog(url: f.file).journal.blocked)
+        m.controlAllInputs = true
+        f.flush()
+        try check(m.canToggleAllInputs && m.snapshot.dualMutedUIDs == ["a", "b"])
+        var asked = [String]()
+        m.confirmRestoreAutomaticInputs = { inputs in asked = inputs.map(\.uid); return true }
+        m.controlAllInputs = false
+        f.flush()
+        try check(asked == ["a", "b"] && !m.controlAllInputs && m.machine.intent == .blocked)
+        try check(f.io.levels["a"] == [mute: 0, gain: 0.75] && f.io.levels["b"] == [mute: 0, gain: 0.5])
+        m.setControlled(m.snapshot.microphones[0], true)
+        f.flush()
+        try check(m.snapshot.dualMutedUIDs == ["a"] && m.indicator == .blocked)
+        m.send(.unblock)
+        f.flush()
+        try check(m.snapshot.audio == .muted && f.io.levels["a"]?[mute] == 1)
+    }
     test("A7 waiting B is muted but cannot confirm Block for offline A") { f in
         f.io.inputs = both
         let m = try f.launch(selected: ["a": "A", "b": "B"])
@@ -299,23 +422,24 @@ func safetyBehavior() {
         try check(first != nil)
         try withExtendedLifetime(first) { try check(SessionLock(folder: f.folder) == nil) }
     }
-    test("S14 a mic first seen during Go Live cannot inherit it on reconnect") { f in
+    test("S14 Control all verifies a mic first seen during Go Live and again on reconnect") { f in
         let m = try f.launch()
         m.controlAllInputs = true
         f.flush()
         f.io.inputs = both
-        m.send(.open)
-        f.flush()
-        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
+        try f.io.checkVerifiedJoin("b", dual: false) {
+            m.send(.open)
+            f.flush()
+        }
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .live])
         f.flush(one)
-        f.flush(primaryB)
-        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
-        try check(!f.io.writes.contains(.init("b", mute, 0)))
+        try f.io.checkVerifiedJoin("b", dual: false) { f.flush(primaryB) }
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .live])
         m.send(.open)
         f.flush()
         try check(m.snapshot.audio == .live)
         f.flush(one)
-        f.flush(primaryB)
+        try f.io.checkVerifiedJoin("b", dual: false) { f.flush(primaryB) }
         try check(m.snapshot.audio == .live)
     }
     test("S15 switching the selection policy while disabled does not touch hardware") { f in

@@ -101,7 +101,7 @@ func lifecycleBehavior() {
         let m = try f.launch()
         try check(m.machine.intent == .blocked && f.io.levels["a"] == [gain: 0, mute: 1])
         m.send(.disable)
-        try check(m.machine.intent == .blocked && !m.canToggle(m.snapshot.microphones[0]))
+        try check(m.machine.intent == .blocked && m.canToggle(m.snapshot.microphones[0]))
         m.terminationReason = .restart
         m.stop()
         try check(f.defaults.bool(forKey: "blocked") && f.io.levels["a"] == [gain: 0, mute: 1])

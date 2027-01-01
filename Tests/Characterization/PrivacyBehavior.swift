@@ -381,9 +381,11 @@ func privacyBehavior() {
         try check(restarted.snapshot.deviceStates == ["a": .live, "b": .live])
         f.flush(one)
         f.io.writes = []
-        f.flush(Inventory(devices: [a, mic("b", object: 2, primary: true)]))
-        try check(restarted.snapshot.deviceStates == ["a": .live, "b": .muted])
-        try check(!f.io.writes.contains(.init("b", mute, 0)))
+        try f.io.checkVerifiedJoin("b", dual: true) {
+            f.flush(Inventory(devices: [a, mic("b", object: 2, primary: true)]))
+        }
+        try check(restarted.snapshot.deviceStates == ["a": .live, "b": .live])
+        try check(f.io.writes.contains(.init("b", mute, 0)))
 
         try check(f.defaults.dictionary(forKey: "controlledInputs")?.isEmpty == true)
     }
@@ -504,8 +506,8 @@ func privacyBehavior() {
         try check(m.indicator == .standby && m.menuPrivacyStatus == .on)
         f.flush()
         try check(m.indicator == .live && m.menuPrivacyStatus == .on)
-        f.flush(both)
-        try check(m.snapshot.audio == .mixed && m.menuPrivacyStatus == .on)
+        try f.io.checkVerifiedJoin("b", dual: true) { f.flush(both) }
+        try check(m.snapshot.audio == .live && m.menuPrivacyStatus == .on)
         m.send(.mute)
         f.flush()
         try check(m.menuPrivacyStatus == .protected)

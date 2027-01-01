@@ -25,9 +25,9 @@ struct MicrophonesSettingsView: View {
                     }
                 }
 
-                Text(model.privacyEnabled
-                     ? "Privacy Mode locks this switch on. New mics start muted. Mute the group and go live again to open all mics."
-                     : "When HoldMic is enabled, turning this on mutes the group and includes new mics automatically. Turn it off to return to your saved choices.")
+                Text(model.needsMuteBeforeLive
+                     ? "New mics stay muted. Mute the group and go live again to open all mics."
+                     : "When enabled, new mics follow the group. If the group is live, HoldMic verifies mute before opening each new mic.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 2)

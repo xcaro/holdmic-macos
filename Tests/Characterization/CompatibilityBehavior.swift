@@ -176,19 +176,21 @@ func compatibilityBehavior() {
         f.flush()
         try check(next.snapshot.dualMuteUIDs == ["a"] && next.snapshot.dualMutedUIDs == ["a"])
     }
-    test("C08 global dual mute covers new mics without granting Live") { f in
+    test("C08 global dual mute covers new mics before joining Live") { f in
         let m = try f.launch()
         m.globalDualMute = true
         m.controlAllInputs = true
         f.flush()
         m.send(.open)
         f.flush()
-        f.flush(Inventory(devices: [a, mic("b", object: 2, primary: true)]))
-        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted] && m.snapshot.dualMutedUIDs == ["b"])
-        try check(f.io.levels["b"] == [mute: 1, gain: 0])
+        try f.io.checkVerifiedJoin("b", dual: true) {
+            f.flush(Inventory(devices: [a, mic("b", object: 2, primary: true)]))
+        }
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .live] && m.snapshot.dualMutedUIDs.isEmpty)
+        try check(f.io.levels["b"] == [mute: 0, gain: 0.5])
         m.globalDualMute = false
         f.flush()
-        try check(m.controlAllInputs && m.snapshot.dualMutedUIDs.isEmpty && f.io.levels["b"]?[mute] == 1)
+        try check(m.controlAllInputs && m.snapshot.dualMutedUIDs.isEmpty && f.io.levels["b"]?[mute] == 0)
         m.send(.open)
         f.flush()
         try check(f.io.levels["b"] == [mute: 0, gain: 0.5])
