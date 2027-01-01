@@ -16,6 +16,45 @@ private func twoLive(_ f: Fixture) throws -> Model {
 }
 
 func safetyBehavior() {
+    test("D2 asynchronous mute readback must precede joining a Live group") { f in
+        f.defaults.set(true, forKey: "controlAllInputs")
+        let m = try f.launch()
+        m.send(.open)
+        f.flush()
+        var heldBack = false
+        try f.io.checkVerifiedJoin("b", dual: false) {
+            f.io.ignored = [mute]
+            f.flush(both)
+            heldBack = m.hudFeedback?.state == .error && !f.io.writes.contains(.init("b", mute, 0))
+            f.io.ignored = []
+            f.io.levels["b"]?[mute] = 1 // HAL publishes the requested mute on its next notification.
+            f.clock.advance(0.05)
+            f.flush(both)
+        }
+        try check(heldBack && m.snapshot.audio == .live)
+    }
+    test("D2 a delayed confirmation cannot outlive Mute or a failed admission") { f in
+        f.defaults.set(true, forKey: "controlAllInputs")
+        let m = try f.launch()
+        m.send(.open)
+        f.flush()
+        f.io.ignored = [mute]
+        f.flush(both)
+        f.io.ignored = []
+        m.send(.mute)
+        f.flush(both)
+        try check(m.snapshot.audio == .muted && !f.io.writes.contains(.init("b", mute, 0)))
+        f.flush(one)
+        m.send(.open)
+        f.flush()
+        f.io.levels["b"]?[mute] = 0
+        f.io.rejectedByUID["b"] = [mute, gain]
+        f.flush(both)
+        guard case .error = m.snapshot.deviceStates["b"] else { throw Failure("expected rejection") }
+        f.io.rejectedByUID = [:]
+        f.flush(both)
+        try check(m.snapshot.deviceStates["b"] == .muted && !f.io.writes.contains(.init("b", mute, 0)))
+    }
     test("D5 failed mute keeps the selected mic without a restore prompt and allows retry") { f in
         let m = try f.launch()
         m.send(.open)

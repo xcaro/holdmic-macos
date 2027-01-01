@@ -15,6 +15,7 @@ public final class Silencer {
     public private(set) var deviceStates: [String: AudioState] = [:]
     // Presentation hint only. The audio result remains an error until verified.
     public private(set) var awaitingReadback = false
+    public private(set) var pendingReadbacks: Set<String> = []
     public var dualMutedUIDs: Set<String> { controller.dualMutedUIDs }
     public var recoveryWarnings: [String] { controller.recoveryWarnings.values.sorted() }
     public var pendingUIDs: Set<String> { Set(log.entries.keys) }
@@ -50,7 +51,7 @@ public final class Silencer {
                           mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
         var next: [String: Attempt] = [:]
         var failures: [String] = []
-        var pendingReads = 0
+        pendingReadbacks.removeAll()
         awaitingReadback = false
         deviceStates = [:]
         controller.beginAudit()
@@ -66,7 +67,7 @@ public final class Silencer {
                                                          prior: active[uid], attempt: &attempt, now: now,
                                                          mayOpen: mayOpen)
             } catch {
-                if (error as? ControlFailure)?.awaitingReadback == true { pendingReads += 1 }
+                if (error as? ControlFailure)?.awaitingReadback == true { pendingReadbacks.insert(uid) }
                 let reason = "\(device.name) — \(error.localizedDescription)"
                 failures.append(reason)
                 deviceStates[uid] = .error([reason])
@@ -88,8 +89,8 @@ public final class Silencer {
         // An incomplete scan cannot confirm that a missing mic is disconnected.
         if next.count < targets.count { failures += inventory.issues }
         if !failures.isEmpty {
-            awaitingReadback = pendingReads == failures.count && restoreIssues.isEmpty
-                && (!targets.values.contains(.live) || pendingReads == next.count)
+            awaitingReadback = pendingReadbacks.count == failures.count && restoreIssues.isEmpty
+                && (!targets.values.contains(.live) || pendingReadbacks.count == next.count)
             return .error(failures)
         }
         // Waiting inputs can cause errors but cannot confirm the group's state.
