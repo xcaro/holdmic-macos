@@ -18,6 +18,7 @@ final class FakeControlIO: ControlIO {
     var inputs = one
     var ignored: Set<Control> = []
     var rejected: Set<Control> = []
+    var rejectedByUID: [String: Set<Control>] = [:]
     var unreadable: Set<Control> = []
     var writes: [Write] = []
     var beforeRead: ((String, Control) -> Void)?
@@ -31,7 +32,9 @@ final class FakeControlIO: ControlIO {
     func write(_ value: Float, to control: Control, on device: InputDevice) throws {
         try beforeWrite?()
         writes.append(Write(device.uid, control, value))
-        if rejected.contains(control) { throw Failure("rejected") }
+        if rejected.contains(control) || rejectedByUID[device.uid]?.contains(control) == true {
+            throw Failure("rejected")
+        }
         if !ignored.contains(control) { levels[device.uid]?[control] = value }
     }
 }
