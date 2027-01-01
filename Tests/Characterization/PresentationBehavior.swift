@@ -2,11 +2,11 @@ import HoldMicCore
 @testable import HoldMicMac
 
 func presentationBehavior() {
-    test("A10 Always show while live keeps Live and Error visible together") { f in
+    test("A10 While live keeps Live and Error visible together") { f in
         f.io.inputs = both
         f.io.levels["b"] = [:]
         let m = try f.launch(selected: ["a": "A", "b": "B"])
-        m.alwaysShowHUDWhileLive = true
+        m.hudVisibility = .whileLive
         m.send(.open)
         f.flush()
         try check(m.indicator == .live && m.hudFeedback?.state == .error)
@@ -14,9 +14,9 @@ func presentationBehavior() {
         m.showHUD = false
         try check(m.hudFeedback == nil)
         m.showHUD = true
-        m.alwaysShowHUDWhileLive = false
+        m.hudVisibility = .auto
         try check(m.hudFeedback?.persistent == false)
-        m.alwaysShowHUDWhileLive = true
+        m.hudVisibility = .whileLive
         m.send(.mute)
         f.flush()
         try check(m.indicator == .error && m.hudFeedback?.persistent == false)
@@ -24,7 +24,7 @@ func presentationBehavior() {
     test("A1 a late open invalidates Muted even when the reversing mute is pending") { f in
         f.defaults.set(Mode.toggle.rawValue, forKey: "mode")
         let m = try f.launch()
-        m.alwaysShowHUD = true
+        m.hudVisibility = .always
         m.send(.open)
         f.audio.synchronize() // The device opened, but main hasn't seen its snapshot yet.
         f.io.ignored = [mute, gain]
@@ -57,10 +57,10 @@ func presentationBehavior() {
         p.update(machine: m, snapshot: s, now: 3)
         try check(p.indicator == .error && p.feedback?.state == .error)
     }
-    test("U02 Always show keeps the HUD visible without creating sound cues") { f in
+    test("U02 Always keeps the HUD visible without creating sound cues") { f in
         let m = try f.launch(selected: [:])
-        try check(!m.alwaysShowHUD && m.hudFeedback == nil)
-        m.alwaysShowHUD = true
+        try check(m.hudVisibility == .auto && m.hudFeedback == nil)
+        m.hudVisibility = .always
         try check(m.hudFeedback?.state == .idle && m.hudFeedback?.persistent == true)
         try check(m.presentation.feedback == nil)
         m.setControlled(m.snapshot.microphones[0], true)
@@ -79,30 +79,50 @@ func presentationBehavior() {
         m.disableAndRestore()
         f.flush()
         try check(m.hudFeedback?.state == .disabled && m.presentation.feedback == nil)
-        m.alwaysShowHUD = false
+        m.hudVisibility = .auto
         try check(m.hudFeedback == nil)
     }
     for saved in [false, true] {
-        test("U03 Always show preserves the saved Live preference (\(saved))") { f in
+        test("U03 Always preserves the previous Live preference for older versions (\(saved))") { f in
             f.defaults.set(saved, forKey: "alwaysShowHUDWhileLive")
             let m = try f.launch()
-            try check(m.alwaysShowHUDWhileLive == saved)
-            m.alwaysShowHUD = true
-            m.alwaysShowHUDWhileLive = !saved
-            try check(m.alwaysShowHUDWhileLive && f.defaults.bool(forKey: "alwaysShowHUDWhileLive") == saved)
+            let original: HUDVisibility = saved ? .whileLive : .auto
+            try check(m.hudVisibility == original)
+            m.hudVisibility = .always
+            try check(m.hudVisibility == .always && f.defaults.bool(forKey: "alwaysShowHUDWhileLive") == saved)
             m.showHUD = false
             try check(m.hudFeedback == nil)
             m.terminationReason = .userQuit
             m.stop()
             let next = try f.launch(selected: nil)
-            try check(next.alwaysShowHUD && next.alwaysShowHUDWhileLive && next.hudFeedback == nil)
+            try check(next.hudVisibility == .always && next.hudFeedback == nil)
             next.showHUD = true
             try check(next.hudFeedback?.persistent == true)
-            next.alwaysShowHUD = false
-            try check(next.alwaysShowHUDWhileLive == saved && next.hudFeedback?.persistent == false)
-            next.send(.open)
+            next.terminationReason = .userQuit
+            next.stop()
+            // Turning off Always in an older version clears just this flag.
+            f.defaults.set(false, forKey: "alwaysShowHUD")
+            let restored = try f.launch(selected: nil)
+            try check(restored.hudVisibility == original && restored.hudFeedback?.persistent == false)
+            restored.send(.open)
             f.flush()
-            try check(next.hudFeedback?.persistent == saved)
+            try check(restored.hudFeedback?.persistent == saved)
         }
+    }
+    test("U04 each visibility choice updates a live HUD directly and survives reload") { f in
+        f.defaults.set(Mode.toggle.rawValue, forKey: "mode")
+        let m = try f.launch()
+        m.send(.open)
+        f.flush()
+        try check(m.hudVisibility == .auto && m.hudFeedback?.persistent == false)
+        var updates = [HUDVisibility]()
+        m.changed = { [unowned m] in updates.append(m.hudVisibility) }
+        let choices: [HUDVisibility] = [.always, .whileLive, .always, .auto, .whileLive, .auto]
+        for choice in choices {
+            m.hudVisibility = choice
+            try check(m.hudFeedback?.persistent == (choice != .auto))
+            try check(HUDVisibility.load(from: f.defaults) == choice)
+        }
+        try check(updates == choices)
     }
 }

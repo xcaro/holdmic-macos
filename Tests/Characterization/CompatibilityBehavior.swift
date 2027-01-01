@@ -35,7 +35,7 @@ func compatibilityBehavior() {
     test("C01 defaults, settings types and round trip") { f in
         let m = try f.launch()
         try check(m.shortcut == .rightOption && m.onlyWhenAlone && m.machine.mode == .pushToTalk)
-        try check(m.showHUD && !m.playSounds && !m.alwaysShowHUDWhileLive && m.delay == 0.15)
+        try check(m.showHUD && !m.playSounds && m.hudVisibility == .auto && m.delay == 0.15)
         try check(m.muteSound == .basso && m.unmuteSound == .tink)
         try check(m.hudLayout == HUDLayout() && m.hudStyle == .defaultStyle && m.menuBarStyle == .cornerDot)
         try check(m.menuBarSymbol == .microphone && m.menuBarMotion == .blink)
@@ -52,7 +52,7 @@ func compatibilityBehavior() {
         m.muteSound = .morse
         m.unmuteSound = .none
         m.playSounds = true
-        m.alwaysShowHUDWhileLive = true
+        m.hudVisibility = .whileLive
         m.menuBarStyle = .badge
         m.menuBarSymbol = .waveform
         m.menuBarMotion = .steady
@@ -68,7 +68,7 @@ func compatibilityBehavior() {
         m.stop()
         let next = try f.launch(selected: nil)
         try check(next.shortcut == .function && !next.onlyWhenAlone && next.machine.mode == .hybrid)
-        try check(!next.showHUD && next.playSounds && next.alwaysShowHUDWhileLive && next.delay == 0.35)
+        try check(!next.showHUD && next.playSounds && next.hudVisibility == .whileLive && next.delay == 0.35)
         try check(next.muteSound == .morse && next.unmuteSound == .none)
         try check(next.hudLayout == m.hudLayout && next.hudStyle == .flat && next.menuBarStyle == .badge)
         try check(next.menuBarSymbol == .waveform && next.menuBarMotion == .steady)

@@ -40,15 +40,26 @@ struct HUDSettingsView: View {
                 SettingsSwitch("Show on-screen status", isOn: $model.showHUD)
                 if model.showHUD {
                     Divider()
-                    VStack(alignment: .leading, spacing: 0) {
-                        SettingsSwitch("Always visible", isOn: $model.alwaysShowHUD)
-                        SettingsSwitch("Stay visible while live", isOn: $model.alwaysShowHUDWhileLive)
-                            .disabled(model.alwaysShowHUD)
-                            .font(.callout)
-                            .foregroundStyle(model.alwaysShowHUD ? .secondary : .primary)
-                            .padding(.leading, 21)
+                    SettingsRow {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Visibility")
+                            Text(visibilityExplanation)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                        Picker("HUD visibility", selection: $model.hudVisibility) {
+                            ForEach(HUDVisibility.allCases, id: \.self) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                        .accessibilityHint(visibilityExplanation)
                     }
-                    .accessibilityElement(children: .contain)
                     Divider()
                     SettingsRow {
                         VStack(alignment: .leading, spacing: 2) {
@@ -110,6 +121,14 @@ struct HUDSettingsView: View {
                     soundPicker("Unmute sound", selection: $model.unmuteSound)
                 }
             }
+        }
+    }
+
+    private var visibilityExplanation: String {
+        switch model.hudVisibility {
+        case .auto: return "Shows changes briefly. Stays on while you hold to talk or mute."
+        case .whileLive: return "Stays visible while a mic is live. Other changes appear briefly."
+        case .always: return "Stays visible even when HoldMic is idle or disabled."
         }
     }
 

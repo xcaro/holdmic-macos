@@ -57,6 +57,25 @@ enum MenuPrivacyStatus: String {
     case protected = "Protected"
 }
 
+enum HUDVisibility: String, CaseIterable {
+    case auto = "Auto"
+    case whileLive = "While live"
+    case always = "Always"
+
+    static func load(from defaults: UserDefaults) -> Self {
+        if defaults.bool(forKey: "alwaysShowHUD") { return .always }
+        return defaults.bool(forKey: "alwaysShowHUDWhileLive") ? .whileLive : .auto
+    }
+
+    func save(to defaults: UserDefaults) {
+        // Older versions remember the Live preference while Always is on.
+        if self != .always {
+            defaults.set(self == .whileLive, forKey: "alwaysShowHUDWhileLive")
+        }
+        defaults.set(self == .always, forKey: "alwaysShowHUD")
+    }
+}
+
 /// SwiftUI adapter for the shared session and presentation preferences.
 final class Model: ObservableObject {
     private let session: SessionCoordinator
@@ -145,30 +164,18 @@ final class Model: ObservableObject {
             changed()
         }
     }
-    @Published var alwaysShowHUD = false {
+    @Published var hudVisibility: HUDVisibility {
         didSet {
-            defaults.set(alwaysShowHUD, forKey: "alwaysShowHUD")
+            hudVisibility.save(to: defaults)
             changed()
-        }
-    }
-    @Published private var savedAlwaysShowHUDWhileLive = false {
-        didSet {
-            defaults.set(savedAlwaysShowHUDWhileLive, forKey: "alwaysShowHUDWhileLive")
-            changed()
-        }
-    }
-    var alwaysShowHUDWhileLive: Bool {
-        get { alwaysShowHUD || savedAlwaysShowHUDWhileLive }
-        set {
-            guard !alwaysShowHUD else { return }
-            savedAlwaysShowHUDWhileLive = newValue
         }
     }
     var hudFeedback: MicrophoneFeedback? {
-        if showHUD && (alwaysShowHUD || (alwaysShowHUDWhileLive && snapshot.hasLiveInput)) {
+        let whileLive = hudVisibility == .whileLive
+        if showHUD && (hudVisibility == .always || (whileLive && snapshot.hasLiveInput)) {
             return MicrophoneFeedback(persistentHUD: presentation.hudFeedback?.state ?? indicator)
         }
-        return presentation.hudFeedback?.forHUD(enabled: showHUD, alwaysShowWhileLive: alwaysShowHUDWhileLive)
+        return presentation.hudFeedback?.forHUD(enabled: showHUD, alwaysShowWhileLive: whileLive)
     }
     @Published var playSounds = false {
         didSet {
@@ -212,8 +219,7 @@ final class Model: ObservableObject {
         menuBarSymbol = defaults.string(forKey: "menuBarSymbol").flatMap(MenuBarSymbol.init(rawValue:)) ?? .microphone
         menuBarMotion = defaults.string(forKey: "menuBarMotion").flatMap(MenuBarMotion.init(rawValue:)) ?? .defaultMotion
         showHUD = defaults.object(forKey: "showHUD") as? Bool ?? true
-        alwaysShowHUD = defaults.bool(forKey: "alwaysShowHUD")
-        savedAlwaysShowHUDWhileLive = defaults.bool(forKey: "alwaysShowHUDWhileLive")
+        hudVisibility = HUDVisibility.load(from: defaults)
         playSounds = defaults.bool(forKey: "playSounds")
         muteSound = defaults.string(forKey: "muteSound").flatMap(MicrophoneSound.init(rawValue:)) ?? .defaultMute
         unmuteSound = defaults.string(forKey: "unmuteSound").flatMap(MicrophoneSound.init(rawValue:)) ?? .defaultUnmute
