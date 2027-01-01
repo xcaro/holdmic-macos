@@ -29,7 +29,7 @@ struct StatusMenuHeader: View {
                 ? "Recovery complete. Selected microphones are muted."
                 : "Couldn’t confirm that all selected microphones are muted.")
         }
-        if case .error(let reasons) = snapshot.audio {
+        if case .error(let reasons) = snapshot.audio, reasons != snapshot.restoreIssues {
             notices.append(contentsOf: reasons)
         }
         notices += snapshot.recoveryWarnings

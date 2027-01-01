@@ -406,6 +406,7 @@ public final class AudioSession {
             result.audio = .error([error.localizedDescription])
         }
         result.target = target
+        if result.audio == .disabled && !issues.isEmpty { result.audio = .error(issues) }
         result.recoveryWarnings = silencer.recoveryWarnings
         result.waiting = log.journal.waiting
         guard last != result else { return }
