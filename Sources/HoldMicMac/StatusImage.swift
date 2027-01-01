@@ -86,11 +86,22 @@ private struct StatusDrawing {
         }
     }
 
-    var intensity: CGFloat {
-        switch motion {
-        case .steady: return 1
-        case .blink: return phase < MenuBarMotion.blinkOnFraction ? 1 : 0.14
+    var blinkOff: Bool { motion == .blink && phase >= MenuBarMotion.blinkOnFraction }
+    var intensity: CGFloat { blinkOff ? 0.14 : 1 }
+
+    func liveMark(in background: CGPath, drawMark: () -> Void) {
+        accent.setFill()
+        if blinkOff {
+            drawMark()
+            return
         }
+
+        // Isolate the cutout so it reveals the menu bar or HUD behind the red fill.
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        fill(background)
+        context.setBlendMode(.destinationOut)
+        drawMark()
+        context.endTransparencyLayer()
     }
 
     func draw() {
@@ -128,11 +139,14 @@ private struct StatusDrawing {
         case .rounded where state == .blocked:
             glyph(accent, x: 13, scale: 0.98)
         case .rounded:
-            let plate = NSColor(rgb: dark ? 0x525569 : 0xC4C5D2)
-            let tinted = state == .live || state == .error
-            (tinted ? accent : plate).withAlphaComponent(intensity).setFill()
-            fill(rounded(0.35, 1, 25.3, 18, 5.65))
-            glyph(state == .live ? .white : (tinted ? paper : ink), x: 13, scale: 0.795)
+            let plate = rounded(0.35, 1, 25.3, 18, 5.65)
+            if state == .live {
+                liveMark(in: plate) { glyph(accent, x: 13, scale: 0.795) }
+            } else {
+                (state == .error ? accent : NSColor(rgb: dark ? 0x525569 : 0xC4C5D2)).setFill()
+                fill(plate)
+                glyph(state == .error ? paper : ink, x: 13, scale: 0.795)
+            }
         case .underline:
             glyph(state == .live ? ink : accent, y: 8.15, scale: 0.817)
             let colored = state == .live || state == .blocked || state == .error
@@ -249,11 +263,10 @@ private struct StatusDrawing {
               excluding: circle(center, special ? 6.3 : 5.86), plainMic: special)
         switch state {
         case .live:
-            accent.withAlphaComponent(intensity).setFill()
-            fill(disk)
-            NSColor.white.setFill()
-            for (x, height): (CGFloat, CGFloat) in [(12.7, 2), (15.08, 5.2), (17.46, 3)] {
-                fill(rounded(x - 0.675, center.y - height / 2 - 0.675, 1.35, height + 1.35, 0.675))
+            liveMark(in: disk) {
+                for (x, height): (CGFloat, CGFloat) in [(12.7, 2), (15.08, 5.2), (17.46, 3)] {
+                    fill(rounded(x - 0.675, center.y - height / 2 - 0.675, 1.35, height + 1.35, 0.675))
+                }
             }
         case .muted, .standby:
             ink.setFill()

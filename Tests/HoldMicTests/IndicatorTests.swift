@@ -430,6 +430,40 @@ final class IndicatorTests: XCTestCase {
         }
     }
 
+    func testLiveBlinkAlternatesRedBetweenBackgroundAndSymbol() throws {
+        for style in [MenuBarStyle.rounded, .badge] {
+            // Sample the solid fill and the center of the symbol, clear of antialiased edges.
+            let fill = style == .rounded ? CGPoint(x: 4, y: 10) : CGPoint(x: 13, y: 12)
+            let mark = style == .rounded ? CGPoint(x: 13, y: 10) : CGPoint(x: 15, y: 14)
+            func color(_ image: NSBitmapImageRep, at point: CGPoint) throws -> NSColor {
+                let x = Int(point.x * CGFloat(image.pixelsWide) / style.size.width)
+                let y = Int(point.y * CGFloat(image.pixelsHigh) / style.size.height)
+                return try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            }
+            for symbol in MenuBarSymbol.allCases {
+                for dark in [false, true] {
+                    func render(_ phase: Double) throws -> NSBitmapImageRep {
+                        let image = Indicator.live.statusImage(style: style, dark: dark, symbol: symbol,
+                                                               motion: .blink, phase: phase, scale: 4)
+                        return try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation)))
+                    }
+                    let on = try render(0)
+                    let off = try render(MenuBarMotion.blinkOnFraction)
+                    let red = try color(on, at: fill)
+                    XCTAssertEqual(red.alphaComponent, 1)
+                    XCTAssertGreaterThan(red.redComponent - red.greenComponent, 0.5)
+                    XCTAssertEqual(try color(on, at: mark).alphaComponent, 0, "\(style.title) / \(symbol.title)")
+                    XCTAssertEqual(try color(off, at: mark), red, "\(style.title) / \(symbol.title)")
+                    XCTAssertEqual(try color(off, at: fill).alphaComponent, 0, "\(style.title) / \(symbol.title)")
+                    if style == .badge {
+                        let mainSymbol = CGPoint(x: 8, y: 10)
+                        XCTAssertEqual(try color(on, at: mainSymbol), try color(off, at: mainSymbol))
+                    }
+                }
+            }
+        }
+    }
+
     func testWaveformAndMicrophoneAreDistinctForLiveAndMuted() throws {
         for style in MenuBarStyle.allCases {
             for state in [Indicator.live, .muted] {

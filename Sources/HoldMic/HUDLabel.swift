@@ -51,7 +51,6 @@ struct HUDLabel: View {
         return HStack(spacing: 5 * scale) {
             MenuBarIconView(state: state, icon: icon, dark: dark, scale: 1.05 * scale)
                 .frame(width: 34 * scale, height: 34 * scale)
-                .background(.white.opacity(dark ? 0.14 : 0.66), in: Circle())
 
             title
                 .tracking(-0.12 * scale)
