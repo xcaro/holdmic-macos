@@ -16,6 +16,43 @@ private func twoLive(_ f: Fixture) throws -> Model {
 }
 
 func safetyBehavior() {
+    test("A6 a shortcut cannot open a returning input before its first verified mute") { f in
+        let m = try f.launch()
+        f.flush(empty)
+        f.io.unreadable = [mute, gain]
+        f.io.levels["a"] = [mute: 1, gain: 0.65]
+        f.io.writes = []
+        f.flush(one)
+        try check(m.indicator == .error)
+        f.io.unreadable = []
+        m.send(.down)
+        f.flush()
+        try check(!f.io.writes.contains(.init("a", mute, 0)))
+        m.send(.up)
+        f.flush(one)
+        try check(m.snapshot.audio == .muted)
+        m.send(.down)
+        f.flush()
+        try check(m.snapshot.audio == .live)
+    }
+    test("A6 Go Live skips unconfirmed B without holding back A") { f in
+        f.io.inputs = both
+        let m = try f.launch(selected: ["a": "A", "b": "B"])
+        f.flush(one)
+        f.io.levels["b"]?[mute] = 0
+        f.io.ignored = [mute, gain]
+        f.flush(both)
+        guard case .error = m.snapshot.deviceStates["b"] else { throw Failure("unverified mute") }
+        f.io.ignored = []
+        f.io.writes = []
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
+        try check(!f.io.writes.contains(.init("b", mute, 0)))
+        m.send(.open)
+        f.flush()
+        try check(m.snapshot.audio == .live)
+    }
     test("A5 release deadline still mutes A while confirming removal of B") { f in
         f.io.inputs = both
         let m = try f.launch(selected: ["a": "A", "b": "B"])

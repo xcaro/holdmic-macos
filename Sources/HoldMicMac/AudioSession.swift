@@ -364,12 +364,16 @@ public final class AudioSession {
                 grants.open(open, selected: members)
             }
             if target == .live && grants.live.isEmpty { target = .muted }
-            result.connections = grants.connections
             result.audio = reconcile(inputs, owned: selected.union(waiting), epoch: epoch, generation: generation)
             result.awaitingReadback = silencer.awaitingReadback
             result.dualMutedUIDs = silencer.dualMutedUIDs
             result.deviceStates = silencer.deviceStates
             try log.recordReadback(result.deviceStates)
+            // A connection token may identify a device for deselection before
+            // it is safe to offer that token to a shortcut or Go Live.
+            result.connections = grants.connections.filter {
+                grants.live.contains($0.key) || result.deviceStates[$0.key] == .muted
+            }
         } catch JournalError.load {
             // Even emergency mute is forbidden when the journal is untrusted.
             watchdog?.protect(nil)
