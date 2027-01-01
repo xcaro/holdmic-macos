@@ -26,11 +26,16 @@ public struct MicrophonePresentation {
         }
 
         if let deadline, now < deadline {
+            if !current && indicator != .live && snapshot.deviceStates.values.contains(.live) {
+                indicator = .live
+                hudFeedback = nil
+                return
+            }
             // A quick reversal can make the old snapshot match again, even
             // on subsequent key events before the new result arrives.
             if snapshot.target == target && (reversing || !current) { return }
             switch (snapshot.target, snapshot.audio) {
-            case (_, .error) where snapshot.awaitingReadback: return
+            case (_, .error) where snapshot.awaitingReadback && (target == .live || indicator == .live): return
             case (.muted, .muted) where target == .live: return
             case (.live, .live) where target == .muted,
                  (.live, .mixed) where target == .muted:

@@ -96,7 +96,16 @@ public final class SessionCoordinator: ObservableObject {
             self?.changed()
         }
         audio.start(target: machine.target, watchdog: self.watchdog) { [weak self] result in
-            guard let self, !self.stopped, result.requestID == self.requestID else { return }
+            guard let self, !self.stopped else { return }
+            // Superseded requests cannot confirm the new command. A verified
+            // open still invalidates the previous mute, including per-mic rows.
+            if result.requestID != self.requestID {
+                if result.deviceStates.values.contains(.live) {
+                    self.snapshot = result
+                    self.refreshPresentation()
+                }
+                return
+            }
             self.snapshot = result
             if (self.machine.target == .live && result.target != .live) ||
                 (self.machine.pressedAt != nil && !self.pressConnections.contains {
