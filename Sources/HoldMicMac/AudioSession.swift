@@ -463,10 +463,21 @@ public final class AudioSession {
             prepared = (change, [:])
             for uid in removing { grants.revoke(uid) }
             audit()
+            guard target != .restore else { return [] }
+            guard let last else { prepared = nil; return nil }
+            // Check every connected mic being released, even when a failed
+            // first read left it without a journal entry. Waiting mics stay put.
+            let connected = last.inventory.devices.filter {
+                removing.contains($0.uid) && !last.waiting.contains($0.uid)
+            }
+            guard connected.allSatisfy({
+                last.deviceStates[$0.uid] == .muted && log.journal.devices[$0.uid]?.disposition == .controlled
+            }) else {
+                prepared = nil
+                return nil
+            }
             prepared?.connections = grants.connections
-            return last?.inventory.devices.filter {
-                removing.contains($0.uid) && log.journal.devices[$0.uid]?.disposition == .controlled
-            } ?? []
+            return connected
         }
     }
 

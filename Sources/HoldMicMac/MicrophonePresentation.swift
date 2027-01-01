@@ -18,7 +18,10 @@ public struct MicrophonePresentation {
         let reversing = previous != target && deadline != nil
         switch (previous, target) {
         case (.muted, .live), (.live, .muted):
-            if deadline == nil, indicator == .live || indicator == .muted || indicator == .standby {
+            // A deselection can already have reported the new target and its
+            // failure. Only wait for a transition the audio queue hasn't seen.
+            if deadline == nil, snapshot.target != target,
+               indicator == .live || indicator == .muted || indicator == .standby {
                 deadline = now + 0.060
             }
         default:

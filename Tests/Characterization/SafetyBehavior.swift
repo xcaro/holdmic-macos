@@ -16,6 +16,56 @@ private func twoLive(_ f: Fixture) throws -> Model {
 }
 
 func safetyBehavior() {
+    test("D5 failed mute keeps the selected mic without a restore prompt and allows retry") { f in
+        let m = try f.launch()
+        m.send(.open)
+        f.flush()
+        f.io.ignored = [mute, gain]
+        f.io.writes = []
+        var prompts = 0
+        m.confirmDeselect = { prompts += 1; return true }
+        m.setControlled(m.snapshot.microphones[0], false)
+        f.flush()
+        f.flush()
+        try check(prompts == 0 && m.snapshot.selection.uids == ["a"])
+        guard case .error = m.snapshot.audio else { throw Failure("missing error") }
+        try check(m.indicator == .error)
+        try check(!f.io.writes.contains(.init("a", mute, 0)))
+        try check(try RecoveryLog(url: f.file).journal.devices["a"]?.disposition == .controlled)
+        f.io.ignored = []
+        m.setControlled(m.snapshot.microphones[0], false)
+        f.flush()
+        try check(prompts == 1 && m.snapshot.selection.uids.isEmpty && f.io.levels["a"]?[mute] == 0)
+    }
+    test("D5 unreadable controls with no originals cannot silently drop a selected input") { f in
+        f.io.unreadable = [mute, gain]
+        let m = try f.launch()
+        var prompted = false
+        m.confirmDeselect = { prompted = true; return true }
+        m.setControlled(m.snapshot.microphones[0], false)
+        f.flush()
+        try check(!prompted && m.snapshot.selection.uids == ["a"] && m.indicator == .error)
+        try check(f.io.writes.isEmpty)
+    }
+    for privacy in [false, true] {
+        test("D5 automatic removal aborts if one mute fails, privacy=\(privacy)") { f in
+            f.io.inputs = both
+            f.defaults.set(privacy, forKey: "privacyEnabled")
+            f.defaults.set(!privacy, forKey: "controlAllInputs")
+            let m = try f.launch()
+            m.send(.open)
+            f.flush()
+            f.io.rejectedByUID["b"] = [mute, gain]
+            var prompted = false
+            m.confirmRestoreAutomaticInputs = { _ in prompted = true; return true }
+            if privacy { m.privacyEnabled = false } else { m.controlAllInputs = false }
+            f.flush()
+            try check(!prompted && m.controlAllInputs && m.privacyEnabled == privacy)
+            try check(m.snapshot.selection.uids == ["a", "b"] && m.snapshot.deviceStates["a"] == .live)
+            guard case .error = m.snapshot.deviceStates["b"] else { throw Failure("unverified mute") }
+            try check(m.indicator == .live && m.hudFeedback?.state == .error)
+        }
+    }
     for reason in [TerminationReason.logout, .unexpected] {
         test("D4 Default recovery remains pending after \(reason) until an explicit choice") { f in
             _ = try f.launch()
