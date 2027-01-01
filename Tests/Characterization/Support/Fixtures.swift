@@ -23,6 +23,7 @@ final class Fixture {
         watchdog = WatchdogController(automatic: false, clock: clock.read, launch: helper.launch)
     }
 
+    @MainActor
     func launch(selected: [String: String]? = ["a": "A"]) throws -> Model {
         if let selected { defaults.set(selected, forKey: "controlledInputs") }
         try prepareSession()

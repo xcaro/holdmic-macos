@@ -2,6 +2,7 @@ import Foundation
 import HoldMicCore
 import HoldMicMac
 
+@MainActor
 func lifecycleBehavior() {
     test("P-01 recovery on startup") { f in
         _ = try f.engine().reconcile(one, selectedUIDs: ["a"], target: .muted)

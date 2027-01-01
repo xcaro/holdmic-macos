@@ -2,6 +2,7 @@ import ServiceManagement
 import SwiftUI
 import HoldMicMac
 
+@MainActor
 struct GeneralSettingsView: View {
     @ObservedObject var model: Model
     @State private var login = LoginItem()

@@ -12,7 +12,8 @@ func check(_ condition: @autoclosure () throws -> Bool, file: StaticString = #fi
 private var passed = 0
 private var failed = 0
 
-func test(_ id: String, _ body: (Fixture) throws -> Void) {
+@MainActor
+func test(_ id: String, _ body: @MainActor (Fixture) throws -> Void) {
     do {
         try body(Fixture())
         passed += 1
@@ -24,6 +25,7 @@ func test(_ id: String, _ body: (Fixture) throws -> Void) {
 }
 
 @main enum Runner {
+    @MainActor
     static func main() {
         microphoneBehavior()
         recoveryBehavior()

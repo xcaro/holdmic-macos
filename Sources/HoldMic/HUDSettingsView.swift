@@ -2,6 +2,7 @@ import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
+@MainActor
 struct HUDSettingsView: View {
     @ObservedObject var model: Model
     @State private var sample: Indicator = .live

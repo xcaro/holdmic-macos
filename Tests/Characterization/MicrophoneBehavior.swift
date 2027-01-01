@@ -1,5 +1,6 @@
 import HoldMicCore
 
+@MainActor
 func microphoneBehavior() {
     test("M08 mixed channels cover one layer, a rejected input cannot stop a sibling") { f in
         let left = Control(.mute, 1), right = Control(.volume, 2)

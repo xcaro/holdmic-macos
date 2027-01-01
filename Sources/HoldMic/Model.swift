@@ -77,6 +77,7 @@ enum HUDVisibility: String, CaseIterable {
 }
 
 /// SwiftUI adapter for the shared session and presentation preferences.
+@MainActor
 final class Model: ObservableObject {
     private let session: SessionCoordinator
     private let defaults: UserDefaults

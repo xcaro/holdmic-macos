@@ -100,6 +100,7 @@ struct SettingsWindowSizing: ViewModifier {
     }
 }
 
+@MainActor
 private struct SettingsView: View {
     @ObservedObject var model: Model
     let selection: SettingsSelection

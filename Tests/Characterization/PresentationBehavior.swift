@@ -1,6 +1,7 @@
 import HoldMicCore
 @testable import HoldMicMac
 
+@MainActor
 func presentationBehavior() {
     test("A10 While live keeps Live and Error visible together") { f in
         f.io.inputs = both

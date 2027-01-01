@@ -4,6 +4,7 @@ import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
+@MainActor
 struct ControlsSettingsView: View {
     @ObservedObject var model: Model
     @State private var monitor: Any?
@@ -13,7 +14,7 @@ struct ControlsSettingsView: View {
         VStack(alignment: .leading, spacing: 18) {
             SettingsSection("Mode") {
                 SettingsGroup {
-                    Picker("Mode", selection: Binding(get: { model.machine.mode }, set: model.configure)) {
+                    Picker("Mode", selection: Binding(get: { model.machine.mode }, set: { model.configure($0) })) {
                         ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     .labelsHidden()
@@ -49,7 +50,7 @@ struct ControlsSettingsView: View {
                     if model.shortcut.canPoll {
                         Divider()
                         SettingsSwitch("Only when pressed alone", isOn: Binding(
-                            get: { model.onlyWhenAlone }, set: model.setOnlyWhenAlone))
+                            get: { model.onlyWhenAlone }, set: { model.setOnlyWhenAlone($0) }))
                     }
                     Divider()
                     monitoringRow

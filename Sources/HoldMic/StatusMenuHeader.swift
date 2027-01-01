@@ -2,6 +2,7 @@ import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
+@MainActor
 struct StatusMenuHeader: View {
     let indicator: Indicator
     let icon: MenuBarIcon

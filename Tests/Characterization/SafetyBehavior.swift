@@ -6,6 +6,7 @@ import AppKit
 private let primaryB = Inventory(devices: [a, mic("b", object: 3, primary: true)])
 private let secondaryB = Inventory(devices: [a, mic("b", object: 3)])
 
+@MainActor
 private func twoLive(_ f: Fixture) throws -> Model {
     f.io.inputs = both
     let m = try f.launch(selected: ["a": "A", "b": "B"])
@@ -15,6 +16,7 @@ private func twoLive(_ f: Fixture) throws -> Model {
     return m
 }
 
+@MainActor
 func safetyBehavior() {
     test("D2 asynchronous mute readback must precede joining a Live group") { f in
         f.defaults.set(true, forKey: "controlAllInputs")
