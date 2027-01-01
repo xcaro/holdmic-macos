@@ -23,7 +23,7 @@ public protocol ControlIO {
 struct Reading {
     var values: [Control: Float] = [:]
     var writable: Set<Control> = []
-    var failures: [String] = []
+    var failures: [(control: Control, reason: String)] = []
 
     init(_ device: InputDevice, io: ControlIO) {
         for channel in 0...device.channels {
@@ -32,12 +32,12 @@ struct Reading {
                 do {
                     guard let value = try io.read(key, on: device) else { continue }
                     guard (0...1).contains(value), kind == .volume || value == 0 || value == 1 else {
-                        failures.append("Invalid \(kind) value")
+                        failures.append((key, "Invalid \(kind) value"))
                         continue
                     }
                     values[key] = value
                     if io.writable(key, on: device) { writable.insert(key) }
-                } catch { failures.append(error.localizedDescription) }
+                } catch { failures.append((key, error.localizedDescription)) }
             }
         }
     }

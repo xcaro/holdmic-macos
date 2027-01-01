@@ -13,6 +13,7 @@ public struct Snapshot: Equatable {
     public var audio: AudioState = .idle
     public var awaitingReadback = false
     public var restoreIssues: [String] = []
+    public var recoveryWarnings: [String] = []
     public var selection = Selection()
     public var deviceStates: [String: AudioState] = [:]
     public var requestID: UInt64 = 0
@@ -393,6 +394,7 @@ public final class AudioSession {
             result.audio = .error([error.localizedDescription])
         }
         result.target = target
+        result.recoveryWarnings = silencer.recoveryWarnings
         result.waiting = log.journal.waiting
         guard last != result else { return }
         last = result

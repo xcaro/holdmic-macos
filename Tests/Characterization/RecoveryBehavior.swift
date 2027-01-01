@@ -2,6 +2,25 @@ import Foundation
 @testable import HoldMicCore
 
 func recoveryBehavior() {
+    test("A3 a late gain read cannot replace a missing baseline, even after restart") { f in
+        f.io.unreadable = [gain]
+        f.io.beforeWrite = { [weak io = f.io] in io?.levels["a"]?[gain] = 0 }
+        let m = try f.launch()
+        try check(f.io.levels["a"] == [mute: 1, gain: 0])
+        try check(m.snapshot.recoveryWarnings.first?.contains("Original gain unavailable") == true)
+        f.io.beforeWrite = nil
+        f.io.unreadable = []
+        f.flush(one)
+        let originals = try RecoveryLog(url: f.file).entries["a"]
+        try check(originals == [.init(control: mute, value: 0, used: true)])
+        m.stop()
+        let next = try f.launch(selected: nil)
+        f.io.writes = []
+        next.disableAndRestore()
+        f.flush()
+        try check(f.io.writes == [.init("a", mute, 0)] && next.snapshot.waiting.isEmpty)
+        try check(next.snapshot.recoveryWarnings == m.snapshot.recoveryWarnings)
+    }
     test("R05 helper writes only mute and zero gain for owned UIDs, never on corrupt data") { f in
         let store = try RecoveryLog(url: f.file)
         try store.update {
