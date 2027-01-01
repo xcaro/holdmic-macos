@@ -90,7 +90,7 @@ public final class SessionCoordinator: ObservableObject {
             delay = min(2, max(0, defaults.double(forKey: "releaseDelay")))
         }
         keys.send = { [weak self] event in self?.send(event) }
-        self.watchdog.changed = { [weak self] session, status in
+        self.watchdog.observe { [weak self] session, status in
             self?.watchdogReport = (session, status)
             self?.refreshWatchdogStatus()
             self?.changed()
