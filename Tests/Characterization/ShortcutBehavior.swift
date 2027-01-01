@@ -1,6 +1,22 @@
 import HoldMicCore
 
 func shortcutBehavior() {
+    test("D8 shortcut status distinguishes a locked shortcut from a confirmed Block") { f in
+        f.defaults.set(true, forKey: "blocked")
+        f.io.rejected = [mute, gain]
+        let m = try f.launch()
+        try check(m.machine.intent == .blocked && !f.keys.listening && m.indicator == .error)
+        try check(!m.shortcutStatus.contains("Blocked") && m.shortcutStatus.contains("Unblock"))
+        try check(m.hudFeedback?.state == .error)
+        f.io.rejected = []
+        f.flush(one)
+        try check(m.indicator == .blocked && m.shortcutStatus.contains("Blocked"))
+        f.flush(empty)
+        try check(m.indicator == .noDevice && !m.shortcutStatus.contains("Blocked"))
+        m.send(.unblock)
+        f.flush(one)
+        try check(m.snapshot.audio == .muted && f.keys.listening)
+    }
     for mode in Mode.allCases {
         test("K04 \(mode) timeout, stale release and a remembered block require a fresh press") { f in
             f.defaults.set(mode.rawValue, forKey: "mode")
