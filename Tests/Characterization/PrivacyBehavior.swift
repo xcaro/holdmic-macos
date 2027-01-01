@@ -3,6 +3,53 @@ import Foundation
 @testable import HoldMicMac
 
 func privacyBehavior() {
+    test("A8 Disable and Enable require a new helper handshake") { f in
+        f.defaults.set(true, forKey: "privacyEnabled")
+        let m = try f.launch()
+        try check(m.menuPrivacyStatus == .protected)
+        m.disableAndRestore()
+        f.audio.synchronize()
+        f.helper.fail = true
+        m.send(.enable)
+        f.audio.synchronize()
+        f.watchdog.synchronize()
+        try check(m.watchdogStatus != .armed && m.menuPrivacyStatus == .on)
+        f.flush()
+        try check(!f.helper.running && m.watchdogStatus == .retrying && m.menuPrivacyStatus == .on)
+    }
+    test("A8 Protected cannot survive a failed Privacy restart before main catches up") { f in
+        f.defaults.set(true, forKey: "privacyEnabled")
+        let m = try f.launch()
+        try check(m.menuPrivacyStatus == .protected)
+        m.privacyEnabled = false
+        f.audio.synchronize()
+        f.watchdog.synchronize()
+        f.helper.fail = true
+        m.privacyEnabled = true
+        f.audio.synchronize()
+        f.watchdog.synchronize()
+        try check(!f.helper.running && m.menuPrivacyStatus == .on && m.watchdogStatus != .armed)
+        f.flush()
+        try check(m.menuPrivacyStatus == .on && m.watchdogStatus == .retrying)
+    }
+    test("A8 a queued armed callback cannot protect the next session") { f in
+        let m = try f.launch()
+        m.privacyEnabled = true
+        f.audio.synchronize()
+        f.watchdog.synchronize()
+        try check(f.helper.running)
+        m.privacyEnabled = false
+        f.audio.synchronize()
+        f.watchdog.synchronize()
+        f.helper.fail = true
+        m.privacyEnabled = true
+        var falselyProtected = false
+        m.changed = { [weak m] in
+            if m?.menuPrivacyStatus == .protected { falselyProtected = true }
+        }
+        f.flush()
+        try check(!falselyProtected && m.menuPrivacyStatus == .on)
+    }
     test("A4 interrupt between gain and native unmute cancels remaining live writes") { f in
         f.defaults.set(true, forKey: "privacyEnabled")
         let m = try f.launch()

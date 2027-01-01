@@ -29,7 +29,7 @@ public final class WatchdogController {
     private var retryAt: TimeInterval?
     private var retries = 0
     private static let backoff: [TimeInterval] = [0.5, 2, 5]
-    var changed: (WatchdogStatus) -> Void = { _ in }
+    var changed: (UUID?, WatchdogStatus) -> Void = { _, _ in }
 
     convenience init(folder: URL) {
         let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/HoldMicWatchdog")
@@ -63,7 +63,7 @@ public final class WatchdogController {
     }
 
     private func report(_ status: WatchdogStatus) {
-        DispatchQueue.main.async { [changed] in changed(status) }
+        DispatchQueue.main.async { [changed, session] in changed(session, status) }
     }
 
     private func start() {

@@ -16,6 +16,7 @@ public struct Snapshot: Equatable {
     public var recoveryWarnings: [String] = []
     public var selection = Selection()
     public var deviceStates: [String: AudioState] = [:]
+    var watchdogSession: UUID?
     public var requestID: UInt64 = 0
     public var connections: [String: UUID] = [:]
     public var waiting: Set<String> = []
@@ -180,11 +181,12 @@ public final class AudioSession {
         }
     }
 
-    func enablePrivacy(onLive: @escaping ([InputDevice]) -> Void) {
+    func enablePrivacy(requestID: UInt64, onLive: @escaping ([InputDevice]) -> Void) {
         let generation = invalidateAdmission()
         queue.async { [self] in
             appliedGeneration = generation
             guard !stopped, !privacy, !recovering, prepared == nil else { return }
+            self.requestID = requestID
             privacy = true
             sessionID = UUID()
             // Preserve current Live grants. Newly enrolled devices have no grant.
@@ -353,7 +355,10 @@ public final class AudioSession {
                                                          selected: selected.subtracting(log.journal.waiting))
         do {
             try persist(ending == nil ? lifecycle : .preservingMute, reason: ending)
-            if ending == nil { watchdog?.protect(protect ? sessionID : nil) }
+            if ending == nil {
+                result.watchdogSession = protect ? sessionID : nil
+                watchdog?.protect(result.watchdogSession)
+            }
             let waiting = log.journal.waiting
             let eligible = selected.subtracting(waiting)
             observer.watch(inputs, selectedUIDs: selected.union(waiting))
@@ -378,6 +383,7 @@ public final class AudioSession {
             }
         } catch JournalError.load {
             // Even emergency mute is forbidden when the journal is untrusted.
+            result.watchdogSession = nil
             watchdog?.protect(nil)
             grants.clear()
             if target == .live { target = .muted }
