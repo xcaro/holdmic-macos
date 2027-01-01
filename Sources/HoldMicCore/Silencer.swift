@@ -40,12 +40,19 @@ public final class Silencer {
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> AudioState {
         let wanted: Set<String> = target == .restore ? [] : selectedUIDs
         return reconcile(inventory, targets: Dictionary(uniqueKeysWithValues: wanted.map { ($0, target) }),
-                         selectedUIDs: wanted, restoring: pendingUIDs.subtracting(wanted), disabled: target == .restore,
+                         restoring: pendingUIDs.subtracting(wanted), disabled: target == .restore,
                          dualMuteUIDs: dualMuteUIDs, now: now)
     }
 
-    /// The session explicitly assigns each device an operation. Missing devices
-    /// never acquire authority to open or restore by returning to inventory.
+    /// By default, all targeted inputs count towards the group.
+    public func reconcile(_ inventory: Inventory, targets: [String: Target], restoring: Set<String>,
+                          disabled: Bool, dualMuteUIDs: Set<String>, now: TimeInterval,
+                          mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
+        reconcile(inventory, targets: targets, selectedUIDs: Set(targets.keys), restoring: restoring,
+                  disabled: disabled, dualMuteUIDs: dualMuteUIDs, now: now, mayOpen: mayOpen)
+    }
+
+    /// The session can also target waiting inputs outside the selected group.
     public func reconcile(_ inventory: Inventory, targets: [String: Target], selectedUIDs: Set<String>,
                           restoring: Set<String>, disabled: Bool, dualMuteUIDs: Set<String>, now: TimeInterval,
                           mayOpen: (InputDevice) -> Bool = { _ in true }) -> AudioState {
