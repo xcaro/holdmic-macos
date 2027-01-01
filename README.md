@@ -171,7 +171,7 @@ Privacy Mode is off by default and works independently of Launch at Login. Its b
 
 An embedded helper runs only while Privacy and HoldMic are enabled with at least one selected input, including while Blocked or temporarily disconnected. It can request mute and zero gain after a crash. It never restarts HoldMic. macOS may terminate both processes, and some devices reset before HoldMic opens again. If protection becomes unavailable, controls keep working. After three automatic retries, choose **Retry** under General or **Retry Crash Protection** in the menu.
 
-On launch after interruption, Privacy checks mute and reports the result in the menu. Default mode asks you to continue or restore and disable.
+On launch after interruption, Privacy checks mute and reports the result in the menu. Default mode asks you to continue or restore and disable. If the system ends the session before you choose, HoldMic keeps the decision pending and asks again on the next launch. The shortcut stays off until then.
 
 ## Recovery and reconnect
 

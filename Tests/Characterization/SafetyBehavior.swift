@@ -16,6 +16,28 @@ private func twoLive(_ f: Fixture) throws -> Model {
 }
 
 func safetyBehavior() {
+    for reason in [TerminationReason.logout, .unexpected] {
+        test("D4 Default recovery remains pending after \(reason) until an explicit choice") { f in
+            _ = try f.launch()
+            let interrupted = try f.launch(selected: nil)
+            try check(interrupted.recovering && !f.keys.listening)
+            interrupted.terminationReason = reason
+            interrupted.stop()
+            let saved = try RecoveryLog(url: f.file).journal
+            try check(saved.terminationReason == reason && saved.lifecycle == .recovering)
+            let next = try f.launch(selected: nil)
+            next.send(.open)
+            f.flush()
+            try check(next.recovering && !f.keys.listening && next.snapshot.audio == .muted)
+            try check(!f.io.writes.contains(.init("a", mute, 0)))
+            next.continueRecovery()
+            f.flush()
+            try check(!next.recovering && f.keys.listening)
+            next.send(.open)
+            f.flush()
+            try check(next.snapshot.audio == .live)
+        }
+    }
     test("D2 a stale join cannot open a replacement or survive a queued Mute") { f in
         f.defaults.set(true, forKey: "controlAllInputs")
         let m = try f.launch()
