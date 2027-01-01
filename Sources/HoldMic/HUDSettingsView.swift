@@ -40,10 +40,15 @@ struct HUDSettingsView: View {
                 SettingsSwitch("Show on-screen status", isOn: $model.showHUD)
                 if model.showHUD {
                     Divider()
-                    SettingsSwitch("Always show", isOn: $model.alwaysShowHUD)
-                    Divider()
-                    SettingsSwitch("Always show while live", isOn: $model.alwaysShowHUDWhileLive)
-                        .disabled(model.alwaysShowHUD)
+                    VStack(alignment: .leading, spacing: 0) {
+                        SettingsSwitch("Always visible", isOn: $model.alwaysShowHUD)
+                        SettingsSwitch("Stay visible while live", isOn: $model.alwaysShowHUDWhileLive)
+                            .disabled(model.alwaysShowHUD)
+                            .font(.callout)
+                            .foregroundStyle(model.alwaysShowHUD ? .secondary : .primary)
+                            .padding(.leading, 21)
+                    }
+                    .accessibilityElement(children: .contain)
                     Divider()
                     SettingsRow {
                         VStack(alignment: .leading, spacing: 2) {
