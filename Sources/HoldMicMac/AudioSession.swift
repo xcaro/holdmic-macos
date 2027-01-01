@@ -376,7 +376,9 @@ public final class AudioSession {
         let protect = ProtectionPolicy.shouldRunWatchdog(privacy: privacy, enabled: target != .restore,
                                                          selected: selected.subtracting(log.journal.waiting))
         do {
-            try persist(ending == nil ? lifecycle : .preservingMute, reason: ending)
+            // A system termination is not a decision about an interrupted session.
+            let phase = ending != nil && !recovering ? Lifecycle.preservingMute : lifecycle
+            try persist(phase, reason: ending)
             if ending == nil {
                 result.watchdogSession = protect ? sessionID : nil
                 watchdog?.protect(result.watchdogSession)
