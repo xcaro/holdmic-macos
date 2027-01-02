@@ -23,6 +23,9 @@ final class MicrophoneController {
         let target: Target
         var failedSince: TimeInterval?
         var confirmedPlan: [Control]?
+        // Last count actually muted on this connection. Failed attempts and
+        // changes of target must not establish a new baseline.
+        var verifiedChannels: UInt32?
     }
 
     func apply(_ device: InputDevice, target: Target, dualMuteUIDs: Set<String>,
@@ -30,19 +33,21 @@ final class MicrophoneController {
                mayOpen: (InputDevice) -> Bool) throws -> AudioState {
         let uid = device.uid
         let changed = prior?.object != device.object || prior?.channels != device.channels
-        if let prior, !changed && prior.target == target { attempt = prior }
-        try log.validate(device)
-        let before = Reading(device, io: io)
-        if target == .live && (prior?.target != .live || changed) && !mayOpen(device) {
-            throw ControlFailure(Self.unmuteExpired)
+        if let prior, prior.object == device.object {
+            if !changed && prior.target == target { attempt = prior }
+            else { attempt.verifiedChannels = prior.verifiedChannels }
         }
         if target == .muted || target == .blocked {
             let force = prior?.target == .live || (changed && log.entries[uid] != nil)
             let dual = target == .blocked || dualMuteUIDs.contains(uid)
-            try mute(device, before, now: now, force: force, dual: dual, attempt: &attempt)
+            try mute(device, now: now, force: force, dual: dual, attempt: &attempt)
+            attempt.verifiedChannels = device.channels
             return .muted
         } else {
+            try log.validate(device)
+            let before = Reading(device, io: io)
             if prior?.target != .live || changed {
+                guard mayOpen(device) else { throw ControlFailure(Self.unmuteExpired) }
                 try open(device, before, now: now, mayOpen: mayOpen)
             }
             // Respect an external mute after unmuting.
@@ -99,13 +104,14 @@ final class MicrophoneController {
     }
 
     func emergencyMute(_ device: InputDevice, dual: Bool, now: TimeInterval, attempt: inout Attempt) throws {
-        try log.validate(device)
-        try mute(device, Reading(device, io: io), now: now, force: false, dual: dual, attempt: &attempt)
+        try mute(device, now: now, force: false, dual: dual, attempt: &attempt)
     }
 
-    private func mute(_ device: InputDevice, _ before: Reading, now: TimeInterval,
-                      force: Bool, dual: Bool, attempt: inout Attempt) throws {
+    private func mute(_ device: InputDevice, now: TimeInterval, force: Bool,
+                      dual: Bool, attempt: inout Attempt) throws {
         let uid = device.uid
+        let changingChannels = try log.requiresChannelChangeForMute(device, verifiedChannels: attempt.verifiedChannels)
+        let before = Reading(device, io: io)
         var plans = before.plans(channels: device.channels)
         // Each layer must independently cover the entire input. A mixed
         // channel plan still counts as a single layer.
@@ -123,10 +129,17 @@ final class MicrophoneController {
             throw ControlFailure(before.failures.first?.reason ?? "No writable mute or volume covering all channels")
         }
         var reason = useBoth ? "Dual mute unconfirmed" : "Mute unconfirmed"
-        for plan in plans {
-            try capture(device, before, plan: plan)
+        for (index, plan) in plans.enumerated() {
+            // A failed write can change coupled controls. Recheck both their
+            // availability and their values before a fallback on a new layout.
+            let current = changingChannels && index > 0 ? Reading(device, io: io) : before
+            if changingChannels {
+                try log.prepareChannelChange(device, before: current, plan: plan)
+            } else {
+                try capture(device, before, plan: plan)
+            }
             var rejected = false
-            for key in plan where force || before.values[key] != key.silent {
+            for key in plan where force || current.values[key] != key.silent {
                 try log.verifyFile()
                 do {
                     try io.write(key.silent, to: key, on: device)
@@ -141,6 +154,7 @@ final class MicrophoneController {
             let after = Reading(device, io: io)
             if plan.allSatisfy({ after.values[$0] == $0.silent }) {
                 if dual && !useBoth && !before.failures.isEmpty { throw ControlFailure("Dual mute unconfirmed") }
+                if changingChannels { try log.confirmChannelChange(device, after: after) }
                 if useBoth { dualMutedUIDs.insert(uid) }
                 attempt.failedSince = nil
                 attempt.confirmedPlan = plan

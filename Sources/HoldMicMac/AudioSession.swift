@@ -269,7 +269,10 @@ private final class AudioWriter {
         if let observer = observer as? InputObserver {
             // InputObserver registers its restart block on this same queue.
             observer.onRestart = { [weak worker] in
-                worker?.perform { $0.grants = LiveAuthorization() }
+                worker?.perform {
+                    $0.grants = LiveAuthorization()
+                    $0.silencer.invalidateConnections()
+                }
             }
         }
         self.publish = publish

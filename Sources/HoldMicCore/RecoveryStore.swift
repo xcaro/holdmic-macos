@@ -19,8 +19,15 @@ public enum Disposition: String, Codable {
 public struct JournalDevice: Codable, Equatable {
     public var disposition: Disposition
     var originals: [Original]
-    public private(set) var channels: UInt32?
+    public fileprivate(set) var channels: UInt32?
     public var verifiedMuted: Bool?
+
+    // Element zero controls the whole input. A numbered channel can change
+    // meaning when the stream layout changes, even if its index still exists.
+    fileprivate func matchesMainControls(_ reading: Reading) -> Bool {
+        reading.failures.isEmpty && !originals.isEmpty && reading.writable.count == originals.count
+            && originals.allSatisfy { $0.control.channel == 0 && reading.writable.contains($0.control) }
+    }
 }
 
 public struct Journal: Codable, Equatable {
@@ -65,7 +72,7 @@ public enum JournalError: LocalizedError {
         switch self {
         case .load: return "HoldMic can’t verify microphone recovery data. Microphones may be open."
         case .save: return "HoldMic couldn’t save the original microphone settings."
-        case .incompatible: return "Microphone channels or controls changed. Original settings saved."
+        case .incompatible: return "Microphone channels or controls changed. Check the microphone’s mute status."
         }
     }
 }
@@ -74,7 +81,10 @@ protocol RecoveryStore: AnyObject {
     var entries: Originals { get }
     func verifyFile() throws
     func validate(_ device: InputDevice) throws
+    func requiresChannelChangeForMute(_ device: InputDevice, verifiedChannels: UInt32?) throws -> Bool
     func save(_ records: [Original]?, device: InputDevice) throws
+    func prepareChannelChange(_ device: InputDevice, before: Reading, plan: [Control]) throws
+    func confirmChannelChange(_ device: InputDevice, after: Reading) throws
 }
 
 /// One writer, under session.lock. Commit the next generation before publishing
@@ -153,11 +163,23 @@ public final class RecoveryLog: RecoveryStore {
     }
 
     func validate(_ device: InputDevice) throws {
+        guard device.channels > 0 else { throw JournalError.incompatible }
         guard let saved = journal.devices[device.uid] else { return }
         guard saved.channels == nil || saved.channels == device.channels,
               saved.originals.allSatisfy({ $0.control.channel <= device.channels }) else {
             throw JournalError.incompatible
         }
+    }
+
+    // A previous successful mute on this connection can authorize a new
+    // mute only. Opening and restoring always require the recorded count.
+    func requiresChannelChangeForMute(_ device: InputDevice, verifiedChannels: UInt32?) throws -> Bool {
+        guard let count = journal.devices[device.uid]?.channels, count != device.channels else {
+            try validate(device)
+            return false
+        }
+        guard device.channels > 0, count == verifiedChannels else { throw JournalError.incompatible }
+        return true
     }
 
     func save(_ records: [Original]?, device: InputDevice) throws {
@@ -169,6 +191,26 @@ public final class RecoveryLog: RecoveryStore {
             next.devices[uid] = JournalDevice(disposition: old?.disposition ?? .controlled, originals: records,
                                               channels: device.channels, verifiedMuted: old?.verifiedMuted)
         }
+    }
+
+    // A new plan can start using a previously unused control. Record that
+    // before the first write, retaining the old count until mute is verified.
+    func prepareChannelChange(_ device: InputDevice, before: Reading, plan: [Control]) throws {
+        guard var saved = journal.devices[device.uid], saved.matchesMainControls(before),
+              before.writable.isSuperset(of: plan) else { throw JournalError.incompatible }
+        for i in saved.originals.indices where plan.contains(saved.originals[i].control) {
+            saved.originals[i].used = true
+        }
+        saved.verifiedMuted = false
+        try update { $0.devices[device.uid] = saved }
+    }
+
+    func confirmChannelChange(_ device: InputDevice, after: Reading) throws {
+        guard var saved = journal.devices[device.uid], saved.matchesMainControls(after),
+              after.isSilent(channels: device.channels) else { throw JournalError.incompatible }
+        saved.channels = device.channels
+        saved.verifiedMuted = true
+        try update { $0.devices[device.uid] = saved }
     }
 
     public func recordReadback(_ states: [String: AudioState]) throws {

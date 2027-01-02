@@ -30,6 +30,11 @@ public final class Silencer {
         controller = MicrophoneController(io: io, log: log)
     }
 
+    // Core Audio can reuse object IDs after its service restarts.
+    package func invalidateConnections() {
+        active.removeAll()
+    }
+
     public func restore(_ device: InputDevice, now: TimeInterval) throws {
         let prior = active.removeValue(forKey: device.uid)
         try controller.restore(device, now: now, force: prior != nil)

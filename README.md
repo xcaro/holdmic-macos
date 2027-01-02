@@ -193,6 +193,10 @@ On launch after interruption, Privacy checks mute and reports the result in the 
 
 A known logout, shutdown or restart normally restores connected controlled inputs. This automatic restore excludes mics waiting for your decision. Blocked takes priority and preserves mute and originals. Sleep, session loss, a cancelled shutdown and unknown termination request mute. Hardware can reset before HoldMic runs again.
 
+If macOS changes the number of input channels while a mic stays connected, HoldMic can keep using the same device-wide mute and gain controls. It must have verified mute on that connection before the change. HoldMic verifies mute again before accepting the new channel count and keeps the original settings for restore.
+
+HoldMic cannot apply a new channel count across a disconnect or restart, or when the saved settings include individual channels. In these cases, it keeps the original settings and reports an error. **Mute in your calling app or use hardware mute** until HoldMic can confirm mute again. Returning to the original input format lets HoldMic recheck the saved settings.
+
 A new or returning input must be muted and verified before it can open. If the device needs time to confirm mute, HoldMic waits for readback on that same connection. If verification fails, HoldMic reports an error for that mic and does not ask it to open. Other mics keep working. HoldMic never automatically unmutes mics waiting for restore.
 
 - With **Control all microphones** on, including in Privacy Mode, new and returning mics follow the group’s unmuted, muted or blocked state. Automatic unmuting does not depend on the default input or a timer. If you chose **OK** to keep mics unmuted when turning on Privacy Mode, other inputs stay muted until you mute the group and unmute it again.

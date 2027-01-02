@@ -29,6 +29,7 @@ func test(_ id: String, _ body: @MainActor (Fixture) throws -> Void) {
     static func main() {
         concurrencyBehavior()
         microphoneBehavior()
+        channelChangeBehavior()
         microphoneAppsBehavior()
         recoveryBehavior()
         shortcutBehavior()
