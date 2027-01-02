@@ -149,4 +149,46 @@ func presentationBehavior() {
             try check((alpha(10, 16.9) ?? 0) > 0.6)
         }
     }
+    for style in MenuBarStyle.allCases {
+        test("U06 Disabled shows a single red slash in the capsule or badge (\(style.title))") { _ in
+            for dark in [false, true] {
+                let image = Indicator.disabled.statusImage(style: style, dark: dark, scale: 4)
+                guard let data = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data) else {
+                    throw Failure("Could not render the disabled \(style.title) icon")
+                }
+                let wave = Indicator.disabled.statusImage(style: style, dark: dark, symbol: .waveform, scale: 4)
+                try check(wave.tiffRepresentation == data)
+                func color(_ x: CGFloat, _ y: CGFloat) throws -> NSColor {
+                    let pixel = bitmap.colorAt(x: Int(x * CGFloat(bitmap.pixelsWide) / style.size.width),
+                                               y: Int(y * CGFloat(bitmap.pixelsHigh) / style.size.height))
+                    guard let color = pixel?.usingColorSpace(.sRGB) else { throw Failure("Missing pixel") }
+                    return color
+                }
+                func checkRed(_ x: CGFloat, _ y: CGFloat) throws {
+                    let red = try color(x, y)
+                    try check(red.alphaComponent > 0.9)
+                    try check(red.redComponent - max(red.greenComponent, red.blueComponent) > 0.5)
+                }
+                if style == .badge {
+                    let ring: [(CGFloat, CGFloat)] = [(14.5, 10), (19, 14.5), (14.5, 19), (10, 14.5)]
+                    let slash: [(CGFloat, CGFloat)] = [(12.5, 12.5), (14.5, 14.5), (16.5, 16.5)]
+                    for (x, y) in ring + slash { try checkRed(x, y) }
+                    try check(color(13, 16).alphaComponent == 0 && color(16, 13).alphaComponent == 0)
+                    try check((0.55...0.65).contains(color(5, 6).alphaComponent))
+                    continue
+                }
+
+                // The red stroke follows the idle capsule, with open space on both sides of the slash.
+                let x = style.size.width / 2
+                let y: CGFloat = style == .underline ? 5.65 : (style == .rounded ? 7.6 : 7)
+                let radius: CGFloat = style == .underline || style == .rounded ? 2.4 : 3
+                try checkRed(x - radius, y)
+                try checkRed(x + radius, y)
+                for d: CGFloat in [-1, 0, 1] { try checkRed(x + d, y + d) }
+                try check(color(x - 1, y + 1).alphaComponent < 0.7 && color(x + 1, y - 1).alphaComponent < 0.7)
+                let stand = try color(x, style == .underline ? 14.8 : (style == .rounded ? 16.5 : 18))
+                try check(stand.alphaComponent > 0.5 && abs(stand.redComponent - stand.greenComponent) < 0.1)
+            }
+        }
+    }
 }

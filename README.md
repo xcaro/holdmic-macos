@@ -83,7 +83,7 @@ The red **Unmuted** indicator stays steady while you hold to talk and during the
 | Mic with sound waves or a waveform, with a red accent | **Unmuted**. At least one selected mic is unmuted. If some are muted, the menu shows both counts, such as **1 Unmuted · 2 Muted**. |
 | Slashed mic or waveform | Mute confirmed. The menu shows **Standby** while Push to Talk waits for a key press, or **Muted** otherwise. |
 | Amber padlock | **Blocked**. Mute is confirmed and the shortcut is locked. |
-| Gray pause symbol | **Disabled**. The shortcut is off and restored mics may be open. HoldMic still requests mute for mics waiting for restore, including when they reconnect. |
+| Mic with a red slashed capsule, or a red slashed circle in Badge style | **Disabled**. The shortcut is off and restored mics may be open. HoldMic still requests mute for mics waiting for restore, including when they reconnect. |
 | Exclamation mark inside the mic or on an orange badge | **Error**. HoldMic could not verify a mic's state or encountered a problem during restoration. A restore error takes priority over Disabled. Open the menu for details. |
 | Question mark inside the mic or on a badge | **No Mic**. All selected mics are disconnected. |
 

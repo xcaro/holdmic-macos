@@ -77,9 +77,10 @@ private struct StatusDrawing {
 
     var ink: NSColor { NSColor(rgb: dark ? 0xFAFAFF : 0x17151D) }
     var paper: NSColor { NSColor(rgb: dark ? 0x181926 : 0xFFFFFF) }
+    var red: NSColor { NSColor(rgb: dark ? 0xFF5365 : 0xDA1637) }
     var accent: NSColor {
         switch state {
-        case .live: return NSColor(rgb: dark ? 0xFF5365 : 0xDA1637)
+        case .live: return red
         case .blocked: return NSColor(rgb: dark ? 0xFFCF5A : 0x985700)
         case .error: return NSColor(rgb: dark ? 0xFF9858 : 0xBB4400)
         default: return ink
@@ -108,12 +109,14 @@ private struct StatusDrawing {
         // Fade the composite, keeping overlaps between paths the same shade.
         let opacity: CGFloat
         switch state {
-        case .disabled: opacity = 0.6
         case .idle, .noDevice: opacity = 0.72
         case .live where style == .outline: opacity = intensity
         default: opacity = 1
         }
-        if opacity < 1 {
+        if state == .disabled {
+            // Dim the stand and style decorations, keeping the red mark at full strength.
+            context.setAlpha(0.6)
+        } else if opacity < 1 {
             context.setAlpha(opacity)
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
@@ -186,8 +189,7 @@ private struct StatusDrawing {
         }
         switch state {
         case .blocked: lock()
-        case .disabled: pause()
-        case .noDevice, .error: microphone()
+        case .disabled, .noDevice, .error: microphone()
         default:
             if symbol == .waveform { waveform() }
             else { microphone() }
@@ -212,7 +214,12 @@ private struct StatusDrawing {
             return
         }
         if state == .idle || state == .disabled || (outline && state == .muted) {
-            stroke(rounded(7.02, 1.87, 5.96, 10.16, 2.98), width: 1.64)
+            let capsule = rounded(7.02, 1.87, 5.96, 10.16, 2.98)
+            if state == .disabled && !plain {
+                disabledMark(capsule, offset: 2.88, width: 1.64)
+            } else {
+                stroke(capsule, width: 1.64)
+            }
             return
         }
 
@@ -317,8 +324,7 @@ private struct StatusDrawing {
             context.translateBy(x: 4.55, y: 7.47)
             fill(question(compact: false))
         case .disabled:
-            ink.set()
-            pause(small: true)
+            disabledMark(circle(center, 4.5), offset: 4.5 / sqrt(2), width: 1.5)
         case .idle: break
         }
     }
@@ -344,14 +350,15 @@ private struct StatusDrawing {
         fill(body)
     }
 
-    func pause(small: Bool = false) {
-        if small {
-            stroke(circle(CGPoint(x: 14.55, y: 14.45), 4.58), width: 1.34)
-            for x: CGFloat in [12.32, 15.23] { fill(rounded(x, 12.02, 1.55, 4.86, 0.58)) }
-        } else {
-            stroke(circle(CGPoint(x: 10, y: 10), 7.95), width: 1.7)
-            for x: CGFloat in [6.55, 11.05] { fill(rounded(x, 6.15, 2.4, 7.7, 0.85)) }
-        }
+    func disabledMark(_ outline: CGPath, offset: CGFloat, width: CGFloat) {
+        let bounds = outline.boundingBox
+        let mark = CGMutablePath()
+        mark.addPath(outline)
+        mark.move(to: CGPoint(x: bounds.midX - offset, y: bounds.midY - offset))
+        mark.addLine(to: CGPoint(x: bounds.midX + offset, y: bounds.midY + offset))
+        context.setAlpha(1)
+        red.setStroke()
+        stroke(mark, width: width)
     }
 
     func question(compact: Bool) -> CGPath {
