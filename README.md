@@ -61,6 +61,12 @@ Turn on **Use dual mute for all selected microphones** to cover the whole group,
 
 Unblocking leaves the mics muted. When you unmute or restore the mic, HoldMic uses the gain it saved before making changes. If it could not read the original gain, it still requests mute using available controls. The menu warns that the original gain cannot be restored. Check the gain manually before your next call. Deselecting a mic also clears its dual mute preference.
 
+### In Use By
+
+Open **In Use By** below the microphones in the HoldMic menu to see which apps are using each input. The count includes each app once, even if it uses several microphones. HoldMic checks Core Audio once a second while the menu is open, including for inputs you haven’t selected. It never opens a recording stream.
+
+An app can keep a muted mic open. Its presence here doesn’t tell you whether anyone can hear you. Browsers may appear under the browser’s name or a helper process. HoldMic can’t identify individual tabs or trace audio through a virtual mixer. **No apps detected** means the scan found no active inputs. If Core Audio can’t provide a complete list, the menu flags missing details.
+
 ### Menu bar icon
 
 The icon summarizes the state of the selected, connected mics. If HoldMic cannot verify one mic, open the menu to check each mic's status. The others still receive commands.

@@ -13,7 +13,7 @@ let package = Package(
         .target(name: "HoldMicCore"),
         .target(name: "HoldMicAudio", dependencies: ["HoldMicCore"]),
         .target(name: "HoldMicMac", dependencies: ["HoldMicCore", "HoldMicAudio"]),
-        .executableTarget(name: "HoldMic", dependencies: ["HoldMicMac", "HoldMicCore"]),
+        .executableTarget(name: "HoldMic", dependencies: ["HoldMicMac", "HoldMicCore", "HoldMicAudio"]),
         .executableTarget(name: "HoldMicWatchdog", dependencies: ["HoldMicCore", "HoldMicAudio"]),
         .executableTarget(name: "MicInspect", dependencies: ["HoldMicAudio"]),
         .testTarget(name: "HoldMicTests", dependencies: ["HoldMicCore", "HoldMicAudio", "HoldMicMac", "HoldMic"]),

@@ -68,6 +68,14 @@ struct Property: Hashable {
         return value.takeRetainedValue() as String
     }
 
+    func objectIDs() throws -> [AudioObjectID] {
+        try buffer { data, bytes in
+            let stride = MemoryLayout<AudioObjectID>.stride
+            guard bytes % stride == 0 else { throw HardwareError("Incomplete device list") }
+            return Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: AudioObjectID.self), count: bytes / stride))
+        }
+    }
+
     func buffer<T>(_ body: (UnsafeMutableRawPointer, Int) throws -> T) throws -> T {
         var a = address
         var size: UInt32 = 0
@@ -110,11 +118,7 @@ public final class Hardware {
         var issues = [String]()
         let defaultID = defaultInputObject
         do {
-            let objects = try Self.devices.buffer { data, bytes -> [AudioObjectID] in
-                guard bytes % 4 == 0 else { throw HardwareError("Incomplete device list") }
-                return Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: AudioObjectID.self), count: bytes / 4))
-            }
-            for id in objects {
+            for id in try Self.devices.objectIDs() {
                 do {
                     let config = Property(id, kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeInput)
                     guard config.present else { continue }

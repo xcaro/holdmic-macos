@@ -31,6 +31,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let actionSeparator = NSMenuItem.separator()
     private let microphoneSection = NSMenuItem.sectionHeader(title: "Microphones")
     private let emptyItem = NSMenuItem(title: "No microphones found", action: nil, keyEquivalent: "")
+    private let microphoneApps = MicrophoneAppsMenu()
     private var deviceItems = [NSMenuItem]()
 
     init(model: Model) {
@@ -47,8 +48,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         refresh()
     }
 
+    func stop() {
+        microphoneApps.stop()
+        stopMotion()
+    }
+
     // Invalidate on the run loop that scheduled the one-shot timer.
-    func stopMotion() {
+    private func stopMotion() {
         motionTimer?.invalidate()
         motionTimer = nil
     }
@@ -170,30 +176,31 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 status, .separator(),
                 enableItem, unblockItem, muteItem, liveItem, blockItem, permissionItem, retryItem, actionSeparator,
                 microphoneSection, emptyItem, .separator(),
+                microphoneApps.item, .separator(),
                 command("Settings…", #selector(showSettings), "gearshape", key: ","),
                 disableItem,
                 command("Quit and Restore", #selector(quit), "rectangle.portrait.and.arrow.right", key: "q")
             ]
         }
+        if !tracking { microphoneApps.reset() }
         updateMenu()
     }
 
-    func menuWillOpen(_ menu: NSMenu) { tracking = true }
-    func menuDidClose(_ menu: NSMenu) { tracking = false }
+    func menuWillOpen(_ menu: NSMenu) {
+        tracking = true
+        microphoneApps.start()
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        tracking = false
+        microphoneApps.stop()
+    }
 
     private func command(_ title: String, _ action: Selector, _ symbol: String? = nil, key: String = "") -> NSMenuItem {
         let row = NSMenuItem(title: title, action: action, keyEquivalent: key)
         row.target = self
-        if let symbol { row.image = menuIcon(symbol) }
-        #if compiler(>=6.4)
-        if #available(macOS 27, *) { row.preferredImageVisibility = .visible }
-        #endif
+        if let symbol { row.setMenuSymbol(symbol) }
         return row
-    }
-
-    private func menuIcon(_ symbol: String) -> NSImage? {
-        NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     }
 
     private func updateMenu() {
@@ -244,12 +251,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             item.toolTip = description
             item.setAccessibilityLabel(description)
             switch snapshot.deviceStates[mic.id] {
-            case .live: item.image = menuIcon("mic.fill")
-            case .muted: item.image = menuIcon("mic.slash")
-            case .error: item.image = menuIcon("exclamationmark.triangle")
+            case .live: item.setMenuSymbol("mic.fill")
+            case .muted: item.setMenuSymbol("mic.slash")
+            case .error: item.setMenuSymbol("exclamationmark.triangle")
             default:
                 let isVirtual = snapshot.inventory.devices.contains { $0.uid == mic.id && $0.isVirtual }
-                item.image = menuIcon(mic.available ? (isVirtual ? "waveform" : "mic") : "exclamationmark.circle")
+                item.setMenuSymbol(mic.available ? (isVirtual ? "waveform" : "mic") : "exclamationmark.circle")
             }
             let name = (waiting ? "Restore " : "") + compactName(mic.name)
             #if compiler(>=5.10)
