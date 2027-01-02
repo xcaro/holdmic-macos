@@ -2,16 +2,49 @@ import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
-struct SettingsPreview<Content: View>: View {
-    @Binding var sample: Indicator
-    var height: CGFloat = 119
-    @ViewBuilder let content: Content
+struct SettingsPreview: View {
+    let icon: MenuBarIcon
+    let hudStyle: HUDStyle?
+    let layout: HUDLayout
+    @State private var sample: Indicator = .live
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let barHeight: CGFloat = 28
+
+    // Reserve room for the largest HUD so dragging Size never moves the slider.
+    var previewHeight: CGFloat {
+        guard hudStyle != nil else { return 119 }
+        guard layout.followsMenuBarIcon else { return Self.barHeight + 119 }
+        return Self.barHeight + HUDLayout.menuBarGap +
+            HUDStyle.flat.size(at: HUDLayout.scaleRange.upperBound, menuBar: true).height + 18
+    }
+
+    private var gridAlignment: Alignment {
+        let horizontal: HorizontalAlignment
+        switch layout.horizontal {
+        case .left: horizontal = .leading
+        case .center: horizontal = .center
+        case .right: horizontal = .trailing
+        }
+        return Alignment(horizontal: horizontal, vertical: layout.vertical == .top ? .top : .bottom)
+    }
 
     var body: some View {
         VStack(spacing: 8) {
             SettingsWallpaper()
-                .overlay { content }
-                .frame(height: height)
+                .overlay(alignment: .top) { menuBar }
+                .overlay {
+                    if let hudStyle, !layout.followsMenuBarIcon {
+                        HUDLabel(state: sample, style: hudStyle, icon: icon, preview: true, scale: layout.scale)
+                            .padding(HUDLabel.shadowInsets)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: gridAlignment)
+                            .padding(.top, Self.barHeight)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: gridAlignment)
+                    }
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .frame(height: previewHeight)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityHidden(true)
 
@@ -31,30 +64,19 @@ struct SettingsPreview<Content: View>: View {
             }
             .padding(.horizontal, 2)
         }
+        .onChange(of: icon.motion) { _, _ in sample = .live }
     }
-}
 
-struct MenuBarPreview: View {
-    let state: Indicator
-    let icon: MenuBarIcon
-    var hudStyle: HUDStyle?
-    var hudScale: CGFloat = 1
-    @Environment(\.colorScheme) private var scheme
-    private static let barHeight: CGFloat = 28
-    // Reserve space for the largest HUD so the slider stays under the pointer while dragging.
-    static let hudPreviewHeight = barHeight + HUDLayout.menuBarGap +
-        HUDStyle.flat.size(at: HUDLayout.scaleRange.upperBound, menuBar: true).height + 18
-
-    var body: some View {
+    private var menuBar: some View {
         let lightBar = scheme == .light
-        HStack(spacing: 12) {
+        return HStack(spacing: 12) {
             Image(systemName: "apple.logo")
             Spacer(minLength: 8)
-            MenuBarIconView(state: state, icon: icon)
+            MenuBarIconView(state: sample, icon: icon)
                 .frame(width: 26, height: Self.barHeight)
                 .overlay(alignment: .top) {
-                    if let hudStyle {
-                        MenuBarHUD(state: state, icon: icon, style: hudStyle, scale: hudScale, preview: true)
+                    if let hudStyle, layout.followsMenuBarIcon {
+                        MenuBarHUD(state: sample, icon: icon, style: hudStyle, scale: layout.scale, preview: true)
                             .fixedSize()
                             .offset(y: Self.barHeight + HUDLayout.menuBarGap)
                     }
@@ -68,8 +90,6 @@ struct MenuBarPreview: View {
         .foregroundStyle(lightBar ? Color(rgb: 0x17151D) : .white)
         .padding(.horizontal, 12)
         .background(lightBar ? Color.white.opacity(0.88) : Color.black.opacity(0.28))
-        .frame(maxHeight: .infinity, alignment: .top)
-        .environment(\.layoutDirection, .leftToRight)
     }
 }
 

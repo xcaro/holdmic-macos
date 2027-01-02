@@ -63,6 +63,20 @@ struct ControlsSettingsView: View {
                         .padding(.horizontal, 2)
                 }
             }
+
+            SettingsSection("Sounds") {
+                SettingsGroup {
+                    SettingsRow {
+                        Toggle("Play sounds", isOn: $model.playSounds)
+                            .toggleStyle(.switch)
+                            .fixedSize()
+                        Spacer()
+                        soundPicker("Mute sound", selection: $model.muteSound)
+                        Spacer()
+                        soundPicker("Unmute sound", selection: $model.unmuteSound)
+                    }
+                }
+            }
         }
         .onChange(of: activity) { _, state in if state == .inactive { finish() } }
         .onDisappear { finish() }
@@ -148,6 +162,32 @@ struct ControlsSettingsView: View {
             return "If a key controls a macOS feature, hold Fn to send the F key. Fn may also trigger the Globe key action."
         }
         return nil
+    }
+
+    private func soundPicker(_ title: String, selection: Binding<MicrophoneSound>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            HStack(spacing: 6) {
+                Picker(title, selection: selection) {
+                    ForEach(MicrophoneSound.allCases, id: \.self) { sound in
+                        Text(sound.rawValue).tag(sound)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                Button("Preview \(title.lowercased())", systemImage: "play.fill") {
+                    model.playSound(selection.wrappedValue.sound)
+                }
+                .labelStyle(.iconOnly)
+                .disabled(selection.wrappedValue == .none)
+                .help("Preview \(title.lowercased())")
+            }
+        }
+        .disabled(!model.playSounds)
     }
 
     private func record() {

@@ -4,35 +4,44 @@ import HoldMicCore
 import HoldMicMac
 
 enum SettingsTab: String, CaseIterable {
-    case controls = "Controls"
-    case microphones = "Microphones"
-    case hud = "HUD & Sound"
     case general = "General"
+    case microphones = "Microphones"
+    case controls = "Controls"
+    case appearance = "Appearance"
 
     var symbol: String {
         switch self {
-        case .controls: return "slider.horizontal.3"
-        case .microphones: return "mic"
-        case .hud: return "display"
         case .general: return "gearshape"
+        case .microphones: return "mic"
+        case .controls: return "slider.horizontal.3"
+        case .appearance: return "paintpalette"
         }
+    }
+
+    func badge(for microphones: Selection) -> Int? {
+        guard self == .microphones, !microphones.names.isEmpty else { return nil }
+        return microphones.names.count
     }
 }
 
 @Observable
-private final class SettingsSelection {
-    var tab: SettingsTab = .controls
+final class SettingsSelection {
+    var tab: SettingsTab
     var maxContentHeight: CGFloat?
+
+    init(microphones: Selection) {
+        tab = microphones.names.isEmpty ? .microphones : .general
+    }
 }
 
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
-    private let selection = SettingsSelection()
+    private let selection: SettingsSelection
     private let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable],
                                   backing: .buffered, defer: true)
 
     init(model: Model) {
-        if model.snapshot.selection.names.isEmpty { selection.tab = .microphones }
+        selection = SettingsSelection(microphones: model.snapshot.selection)
         super.init()
         window.title = "HoldMic Settings"
         window.isReleasedWhenClosed = false
@@ -109,7 +118,7 @@ private struct SettingsView: View {
         SettingsLayout(tab: selection.tab, maxHeight: selection.maxContentHeight) {
             HStack(spacing: 6) {
                 ForEach(SettingsTab.allCases, id: \.self) { tab in
-                    SettingsTabButton(tab: tab, selection: selection)
+                    SettingsTabButton(tab: tab, selection: selection, badge: tab.badge(for: model.snapshot.selection))
                 }
             }
             .padding(.vertical, 9)
@@ -119,10 +128,10 @@ private struct SettingsView: View {
             Divider()
         } panel: {
             switch selection.tab {
-            case .controls: ControlsSettingsView(model: model)
-            case .microphones: MicrophonesSettingsView(model: model)
-            case .hud: HUDSettingsView(model: model)
             case .general: GeneralSettingsView(model: model)
+            case .microphones: MicrophonesSettingsView(model: model) { selection.tab = .general }
+            case .controls: ControlsSettingsView(model: model)
+            case .appearance: AppearanceSettingsView(model: model)
             }
         }
     }
@@ -197,6 +206,7 @@ struct SettingsLayout<Header: View, Panel: View>: View {
 private struct SettingsTabButton: View {
     let tab: SettingsTab
     let selection: SettingsSelection
+    let badge: Int?
     @State private var hovering = false
 
     var body: some View {
@@ -208,6 +218,11 @@ private struct SettingsTabButton: View {
                 Image(systemName: tab.symbol)
                     .font(.system(size: 19, weight: .medium))
                     .frame(height: 22)
+                    .overlay(alignment: .topTrailing) {
+                        countBadge
+                            .offset(y: -3)
+                            .alignmentGuide(.trailing) { $0[.leading] }
+                    }
                 Text(tab.rawValue)
                     .font(.callout.weight(selected ? .semibold : .medium))
             }
@@ -221,7 +236,21 @@ private struct SettingsTabButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .accessibilityLabel(badge.map { "\(tab.rawValue), \($0) selected" } ?? tab.rawValue)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var countBadge: some View {
+        if let badge {
+            Text(badge.formatted())
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 16, minHeight: 16)
+                .background(Color.accentColor, in: Capsule())
+                .fixedSize()
+        }
     }
 }
 

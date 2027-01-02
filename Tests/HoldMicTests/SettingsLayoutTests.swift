@@ -1,8 +1,49 @@
 import SwiftUI
 import XCTest
+import HoldMicCore
+import HoldMicMac
 @testable import HoldMic
 
 final class SettingsLayoutTests: XCTestCase {
+    func testTabOrderAndInitialSelection() {
+        XCTAssertEqual(SettingsTab.allCases.map(\.rawValue), ["General", "Microphones", "Controls", "Appearance"])
+        XCTAssertEqual(SettingsSelection(microphones: Selection()).tab, .microphones)
+        XCTAssertEqual(SettingsSelection(microphones: Selection(names: ["offline": "USB Mic"])).tab, .general)
+    }
+
+    func testMicrophonesBadgeCountsSelectionsIncludingDisconnectedInputs() {
+        let inventory = Inventory(devices: [input(1), input(2), input(3, supportsControl: false)])
+        var selection = Selection(names: ["offline": "USB Mic"])
+        XCTAssertEqual(SettingsTab.microphones.badge(for: selection), 1)
+        selection.includeControllableInputs(in: inventory)
+        XCTAssertEqual(SettingsTab.microphones.badge(for: selection), 3)
+        XCTAssertEqual(SettingsTab.allCases.filter { $0.badge(for: selection) != nil }, [.microphones])
+        for uid in selection.uids {
+            selection.set(uid, controlled: false, in: inventory)
+        }
+        XCTAssertNil(SettingsTab.microphones.badge(for: selection))
+    }
+
+    @MainActor
+    func testSharedPreviewKeepsTheMenuBarAndDoesNotResizeWhileScalingTheHUD() {
+        var layout = HUDLayout()
+        let icon = MenuBarIcon()
+        let off = SettingsPreview(icon: icon, hudStyle: nil, layout: layout)
+        XCTAssertGreaterThanOrEqual(off.previewHeight, SettingsPreview.barHeight)
+        for menuBar in [false, true] {
+            layout.followsMenuBarIcon = menuBar
+            layout.scale = HUDLayout.scaleRange.lowerBound
+            let small = SettingsPreview(icon: icon, hudStyle: .flat, layout: layout)
+            layout.scale = HUDLayout.scaleRange.upperBound
+            let large = SettingsPreview(icon: icon, hudStyle: .flat, layout: layout)
+            let padding = menuBar ? HUDLayout.menuBarGap : HUDLabel.shadowInsets.top + HUDLabel.shadowInsets.bottom
+            let height = HUDStyle.flat.size(at: layout.scale, menuBar: menuBar).height
+            XCTAssertGreaterThanOrEqual(large.previewHeight, SettingsPreview.barHeight + padding + height)
+            XCTAssertEqual(NSHostingView(rootView: small.frame(width: 484)).fittingSize,
+                           NSHostingView(rootView: large.frame(width: 484)).fittingSize)
+        }
+    }
+
     @MainActor
     func testWindowFitsTabAndContentChangesUpToScreenLimit() {
         _ = NSApplication.shared
@@ -16,7 +57,7 @@ final class SettingsLayoutTests: XCTestCase {
             }
             .modifier(SettingsWindowSizing(window: window))
         }
-        let host = NSHostingController(rootView: layout(.hud, height: 419))
+        let host = NSHostingController(rootView: layout(.appearance, height: 419))
         window.contentViewController = host
         window.setContentSize(host.view.fittingSize)
         window.center()
@@ -41,7 +82,7 @@ final class SettingsLayoutTests: XCTestCase {
         host.rootView = layout(.general, height: 591, limit: 800)
         check(737)
         let top = window.frame.maxY
-        host.rootView = layout(.hud, height: 109)
+        host.rootView = layout(.appearance, height: 109)
         check(255)
         if let visible { XCTAssertEqual(window.frame.maxY, min(top, visible.maxY)) }
     }

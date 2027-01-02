@@ -194,7 +194,9 @@ final class HUDTests: XCTestCase {
                 XCTAssertEqual(position.frame.minX + position.pointerX, icon.midX)
                 XCTAssertEqual(position.frame.maxY, -32 - HUDLayout.menuBarGap)
                 XCTAssertTrue(visible.contains(position.frame))
-                XCTAssertLessThanOrEqual(position.frame.height + HUDLayout.menuBarGap + 28, MenuBarPreview.hudPreviewHeight)
+                let preview = SettingsPreview(icon: MenuBarIcon(), hudStyle: style, layout: layout)
+                XCTAssertLessThanOrEqual(position.frame.height + HUDLayout.menuBarGap + SettingsPreview.barHeight,
+                                         preview.previewHeight)
                 let grid = HUDLabel(state: .live, style: style, preview: true, scale: scale)
                 XCTAssertEqual(NSHostingView(rootView: grid).fittingSize, style.size(at: scale))
                 XCTAssertEqual(style.size(at: scale).width, (style.size.width * scale).rounded())

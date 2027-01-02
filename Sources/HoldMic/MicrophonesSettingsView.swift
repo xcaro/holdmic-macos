@@ -5,10 +5,15 @@ import HoldMicMac
 @MainActor
 struct MicrophonesSettingsView: View {
     @ObservedObject var model: Model
+    let showGeneral: () -> Void
 
     var body: some View {
         let rows = model.snapshot.microphones
         VStack(alignment: .leading, spacing: 18) {
+            if model.privacyEnabled {
+                privacyBanner
+            }
+
             SettingsSection("Microphones to control") {
                 SettingsGroup {
                     SettingsSwitch("Control all microphones", isOn: $model.controlAllInputs)
@@ -41,7 +46,7 @@ struct MicrophonesSettingsView: View {
                         .disabled(model.privacyEnabled)
                 }
                 Text(model.privacyEnabled
-                     ? "Privacy Mode locks this switch on. HoldMic mutes the mic and sets gain to zero when supported."
+                     ? "HoldMic mutes the mic and sets gain to zero when supported."
                      : "HoldMic mutes the mic and sets gain to zero when supported. Block always tries both. Turn this off to use each mic’s saved setting.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -50,17 +55,41 @@ struct MicrophonesSettingsView: View {
         }
     }
 
+    private var privacyBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "checkmark.shield.fill")
+                .font(.title2)
+                .foregroundStyle(.blue)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Managed by Privacy Mode")
+                    .font(.headline)
+                Text("Microphone selection and Dual mute are locked.")
+                    .foregroundStyle(.secondary)
+                Button("Manage in General →", action: showGeneral)
+                    .buttonStyle(.link)
+                    .accessibilityLabel("Manage in General")
+            }
+            .font(.callout)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.blue.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
+    }
+
     private func microphone(_ mic: MicrophoneRow) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Toggle(isOn: Binding(get: { mic.selected }, set: { model.setControlled(mic, $0) })) {
                 HStack(spacing: 7) {
                     Text(mic.name)
+                        .foregroundStyle(.primary)
                         .lineLimit(2)
                         .truncationMode(.middle)
                         .help(mic.name)
                     ForEach(mic.badges, id: \.self) { badge in
                         Text(badge)
                             .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(.quaternary, in: Capsule())

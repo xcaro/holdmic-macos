@@ -7,14 +7,9 @@ struct MenuBarStylePicker: View {
     @Binding var symbol: MenuBarSymbol
     @Binding var motion: MenuBarMotion
     @Environment(\.colorScheme) private var scheme
-    @State private var sample: Indicator = .live
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SettingsPreview(sample: $sample) {
-                MenuBarPreview(state: sample, icon: MenuBarIcon(style: selection, symbol: symbol, motion: motion))
-            }
-
             HStack(spacing: 6) {
                 ForEach(MenuBarStyle.allCases, id: \.self) { style in
                     option(style)
@@ -36,7 +31,6 @@ struct MenuBarStylePicker: View {
                     }
                 }
                 .help("Choose how the menu bar icon moves when the microphone stays unmuted.")
-                .onChange(of: motion) { _, _ in sample = .live }
             }
             .pickerStyle(.menu)
         }
