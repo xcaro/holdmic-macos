@@ -207,6 +207,10 @@ private struct StatusDrawing {
         stroke(cradle, width: 1.7)
 
         let outline = style == .outline
+        if outline && state == .idle {
+            sleepingCapsule()
+            return
+        }
         if state == .idle || state == .disabled || (outline && state == .muted) {
             stroke(rounded(7.02, 1.87, 5.96, 10.16, 2.98), width: 1.64)
             return
@@ -237,6 +241,28 @@ private struct StatusDrawing {
             }
         }
         fill(path)
+    }
+
+    func sleepingCapsule() {
+        // Open the upper-right corner for the two z's without shifting the mic.
+        let capsule = CGMutablePath()
+        capsule.move(to: CGPoint(x: 12.98, y: 7))
+        capsule.addArc(center: CGPoint(x: 10, y: 9.05), radius: 2.98,
+                       startAngle: 0, endAngle: .pi, clockwise: false)
+        capsule.addArc(center: CGPoint(x: 10, y: 4.85), radius: 2.98,
+                       startAngle: .pi, endAngle: 1.5 * .pi + asin(0.65 / 2.98), clockwise: false)
+        stroke(capsule, width: 1.64)
+
+        func z(in box: CGRect, weight: CGFloat) {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: box.minX, y: box.minY))
+            path.addLine(to: CGPoint(x: box.maxX, y: box.minY))
+            path.addLine(to: CGPoint(x: box.minX, y: box.maxY))
+            path.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+            stroke(path, width: weight)
+        }
+        z(in: CGRect(x: 9, y: 5.5, width: 2, height: 2.5), weight: 1)
+        z(in: CGRect(x: 13, y: 1.25, width: 3.5, height: 3.5), weight: 1.25)
     }
 
     func waveform() {

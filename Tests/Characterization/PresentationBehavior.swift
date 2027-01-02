@@ -1,3 +1,4 @@
+import AppKit
 import HoldMicCore
 @testable import HoldMicMac
 
@@ -126,5 +127,26 @@ func presentationBehavior() {
             try check(HUDVisibility.load(from: f.defaults) == choice)
         }
         try check(updates == choices)
+    }
+    test("U05 the idle Outline mic shows two steady z’s and keeps its centered stand") { _ in
+        for dark in [false, true] {
+            let idle = Indicator.idle.statusImage(style: .outline, dark: dark)
+            try check(idle.size == NSSize(width: 20, height: 20))
+            let blink = Indicator.idle.statusImage(style: .outline, dark: dark, motion: .blink, phase: 0.75)
+            try check(idle.tiffRepresentation == blink.tiffRepresentation)
+
+            // Magnify the artwork to sample inside each stroke, clear of antialiased edges.
+            let image = Indicator.idle.statusImage(style: .outline, dark: dark, scale: 4)
+            guard let data = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data) else {
+                throw Failure("Could not render the idle Outline microphone")
+            }
+            func alpha(_ x: CGFloat, _ y: CGFloat) -> CGFloat? {
+                bitmap.colorAt(x: Int(x * CGFloat(bitmap.pixelsWide) / 20),
+                               y: Int(y * CGFloat(bitmap.pixelsHigh) / 20))?.alphaComponent
+            }
+            try check((alpha(10, 5.5) ?? 0) > 0.6 && (alpha(14.75, 1.25) ?? 0) > 0.6)
+            try check(alpha(13, 5.9) == 0)
+            try check((alpha(10, 16.9) ?? 0) > 0.6)
+        }
     }
 }
