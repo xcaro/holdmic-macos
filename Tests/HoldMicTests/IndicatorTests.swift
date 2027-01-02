@@ -330,7 +330,7 @@ final class IndicatorTests: XCTestCase {
         XCTAssertEqual(try image(.muted), muted)
     }
 
-    func testLiveIsRedAndMutedIsNeutralInEveryStyle() throws {
+    func testLiveUsesRedInEveryStyleAndMutedOnlyInRoundedAndBadge() throws {
         for style in MenuBarStyle.allCases {
             for dark in [false, true] {
                 let live = try bitmap(.live, style: style, dark: dark)
@@ -350,7 +350,11 @@ final class IndicatorTests: XCTestCase {
                     return count
                 }
                 XCTAssertGreaterThan(redPixels(in: live), 10, style.title)
-                XCTAssertEqual(redPixels(in: muted), 0, style.title)
+                if style == .rounded || style == .badge {
+                    XCTAssertGreaterThan(redPixels(in: muted), 10, style.title)
+                } else {
+                    XCTAssertEqual(redPixels(in: muted), 0, style.title)
+                }
             }
         }
     }

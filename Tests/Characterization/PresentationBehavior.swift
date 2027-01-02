@@ -191,4 +191,32 @@ func presentationBehavior() {
             }
         }
     }
+    for style in [MenuBarStyle.rounded, .badge] {
+        test("U07 Muted and Standby show a red slash over a neutral symbol (\(style.title))") { _ in
+            for dark in [false, true] {
+                for symbol in MenuBarSymbol.allCases {
+                    let muted = Indicator.muted.statusImage(style: style, dark: dark, symbol: symbol, scale: 4)
+                    let standby = Indicator.standby.statusImage(style: style, dark: dark, symbol: symbol, scale: 4)
+                    guard let data = muted.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data) else {
+                        throw Failure("Could not render the muted \(style.title) icon")
+                    }
+                    try check(standby.tiffRepresentation == data)
+
+                    // Sample the diagonal and the mic or center waveform bar above it.
+                    let x: CGFloat = style == .rounded ? 13 : 8
+                    func color(at y: CGFloat) throws -> NSColor {
+                        let pixel = bitmap.colorAt(x: Int(x * CGFloat(bitmap.pixelsWide) / style.size.width),
+                                                   y: Int(y * CGFloat(bitmap.pixelsHigh) / style.size.height))
+                        guard let color = pixel?.usingColorSpace(.sRGB) else { throw Failure("Missing pixel") }
+                        return color
+                    }
+                    let slash = try color(at: style == .rounded ? 9.8 : 9.3)
+                    try check(slash.alphaComponent > 0.9)
+                    try check(slash.redComponent - max(slash.greenComponent, slash.blueComponent) > 0.5)
+                    let body = try color(at: 5)
+                    try check(body.alphaComponent > 0.9 && abs(body.redComponent - body.greenComponent) < 0.1)
+                }
+            }
+        }
+    }
 }

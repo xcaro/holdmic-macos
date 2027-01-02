@@ -184,7 +184,9 @@ private struct StatusDrawing {
             let slash = CGMutablePath()
             slash.move(to: CGPoint(x: 2.74, y: 2.47))
             slash.addLine(to: CGPoint(x: 17.26, y: 17.05))
+            if style == .rounded || style == .badge { red.setStroke() }
             stroke(slash, width: 1.9)
+            color.setStroke()
             exclude(slash.copy(strokingWithWidth: 3.94, lineCap: .round, lineJoin: .round, miterLimit: 1))
         }
         switch state {
