@@ -2,7 +2,7 @@ import SwiftUI
 import HoldMicCore
 import HoldMicMac
 
-struct HUDLabel: View {
+struct HUDLabel: View, Equatable {
     // Reserve the same space for the exterior shadow in the panel and the settings preview.
     static let shadowInsets = EdgeInsets(top: 16, leading: 20, bottom: 24, trailing: 20)
 
@@ -12,8 +12,16 @@ struct HUDLabel: View {
     var feedback: Indicator?
     var preview = false
     var scale: CGFloat = 1
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var size: CGSize { style.size(at: scale) }
+    private var showsCombinedWarning: Bool { state == .live && feedback == .error }
+
+    var size: CGSize {
+        var size = style.size(at: scale)
+        // Reserve one line for “Unmuted · Error” between the icon and the waveform.
+        if showsCombinedWarning && style != .compactGlass {
+            size.width = (210 * scale).rounded()
+        }
+        return size
+    }
 
     var body: some View {
         Group {
@@ -62,8 +70,8 @@ struct HUDLabel: View {
     }
 
     var statusTitle: String {
-        if state == .live && feedback == .error { return "Live · Error" }
-        if state == .standby && feedback == .muted { return "Muted" }
+        if showsCombinedWarning { return "\(state.rawValue) · \(Indicator.error.rawValue)" }
+        if state == .standby && feedback == .muted { return Indicator.muted.rawValue }
         return state == .noDevice ? "No Mic" : state.rawValue
     }
 
@@ -76,7 +84,7 @@ struct HUDLabel: View {
     }
 
     private var waveform: some View {
-        HUDWaveform(live: state == .live, animated: !reduceMotion && !preview)
+        HUDWaveform(live: state == .live, animated: !preview)
             .scaleEffect(scale)
             .frame(width: 15 * scale, height: 22 * scale)
     }
@@ -85,10 +93,11 @@ struct HUDLabel: View {
 private struct HUDWaveform: View {
     let live: Bool
     let animated: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
-            if live && animated {
+            if live && animated && !reduceMotion {
                 TimelineView(.animation(minimumInterval: 1.0 / 24)) { tick in
                     bars(at: tick.date.timeIntervalSinceReferenceDate)
                 }

@@ -18,8 +18,8 @@ extension Snapshot {
         var rows = inventory.devices.map { device in
             let detail: String?
             switch deviceStates[device.uid] {
-            case .live: detail = "Live"
-            case .muted: detail = dualMutedUIDs.contains(device.uid) ? "Dual muted" : "Muted"
+            case .live: detail = Indicator.live.rawValue
+            case .muted: detail = dualMutedUIDs.contains(device.uid) ? "Dual muted" : Indicator.muted.rawValue
             case .error: detail = "Unconfirmed"
             default: detail = device.supportsControl ? nil : "No mute or gain control"
             }
@@ -59,7 +59,7 @@ enum MenuPrivacyStatus: String {
 
 enum HUDVisibility: String, CaseIterable {
     case auto = "Auto"
-    case whileLive = "While live"
+    case whileLive = "While unmuted"
     case always = "Always"
 
     static func load(from defaults: UserDefaults) -> Self {
@@ -68,7 +68,7 @@ enum HUDVisibility: String, CaseIterable {
     }
 
     func save(to defaults: UserDefaults) {
-        // Older versions remember the Live preference while Always is on.
+        // Older versions remember the previous visibility preference while Always is on.
         if self != .always {
             defaults.set(self == .whileLive, forKey: "alwaysShowHUDWhileLive")
         }
@@ -264,8 +264,8 @@ final class Model: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .warning
         let names = devices.map(\.name).joined(separator: ", ")
-        alert.messageText = devices.count == 1 ? "A microphone is still live" : "Microphones are still live"
-        alert.informativeText = "Privacy Mode is on. Choose OK to keep \(names) live, or Mute All to mute every controlled microphone."
+        alert.messageText = devices.count == 1 ? "A microphone is still unmuted" : "Microphones are still unmuted"
+        alert.informativeText = "Privacy Mode is on. Choose OK to keep \(names) unmuted, or Mute All to mute every controlled microphone."
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Mute All")
         return alert

@@ -5,16 +5,33 @@ import HoldMicMac
 @testable import HoldMic
 
 final class AudioSessionTests: XCTestCase {
+    func testMixedSelectionNamesTheUnmutedAndMutedMicrophones() {
+        var snapshot = Snapshot()
+        let devices = ["A", "B", "C"].enumerated().map { index, name in
+            InputDevice(object: UInt32(index + 1), uid: name, name: name, channels: 1, supportsControl: true)
+        }
+        snapshot.inventory = Inventory(devices: devices)
+        snapshot.selection.includeControllableInputs(in: snapshot.inventory)
+        snapshot.deviceStates = ["A": .live, "B": .muted, "C": .muted]
+        XCTAssertEqual(snapshot.selectionSummary, "1 Unmuted · 2 Muted")
+        XCTAssertEqual(snapshot.microphones.map(\.detail), ["Unmuted", "Muted", "Muted"])
+        snapshot.deviceStates["A"] = .muted
+        XCTAssertNil(snapshot.mixedSummary)
+    }
+
     @MainActor
-    func testPrivacyWarningListsLiveInputsAndOffersOnlyKeepOrMute() {
+    func testPrivacyWarningListsUnmutedInputsAndOffersOnlyKeepOrMute() {
         _ = NSApplication.shared
         let live = ["Built-in Mic", "USB Mic"].enumerated().map { index, name in
             InputDevice(object: UInt32(index + 1), uid: name, name: name, channels: 1, supportsControl: true)
         }
         let alert = Model.privacyLiveAlert(for: live)
         XCTAssertEqual(alert.alertStyle, .warning)
+        XCTAssertEqual(alert.messageText, "Microphones are still unmuted")
+        XCTAssertEqual(Model.privacyLiveAlert(for: [live[0]]).messageText, "A microphone is still unmuted")
         XCTAssertEqual(alert.buttons.map(\.title), ["OK", "Mute All"])
         XCTAssertTrue(live.allSatisfy { alert.informativeText.contains($0.name) })
+        XCTAssertTrue(alert.informativeText.contains("keep Built-in Mic, USB Mic unmuted"))
     }
 
     // Exercise real HAL enumeration, listener registration and queue handoff

@@ -32,7 +32,7 @@ public enum MenuBarSymbol: String, CaseIterable {
 public extension Indicator {
     var statusImage: NSImage { statusImage(style: .defaultStyle) }
 
-    /// Phase is the fraction of one Live cycle. Scale changes the output size, not the stroke proportions.
+    /// Phase is the fraction of one blink cycle. Scale changes the output size, not the stroke proportions.
     func statusImage(style: MenuBarStyle, dark: Bool? = nil, symbol: MenuBarSymbol = .microphone,
                      motion: MenuBarMotion = .steady, phase: Double = 0, scale: CGFloat = 1) -> NSImage {
         let size = NSSize(width: style.size.width * scale, height: style.size.height * scale)

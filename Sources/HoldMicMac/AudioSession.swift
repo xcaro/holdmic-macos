@@ -35,7 +35,8 @@ public struct Snapshot: Equatable, Sendable {
         let group = selection.uids.compactMap { deviceStates[$0] }
         let live = group.filter { $0 == .live }.count
         let muted = group.filter { $0 == .muted }.count
-        return live > 0 && muted > 0 ? "\(live) Live · \(muted) Muted" : nil
+        guard live > 0 && muted > 0 else { return nil }
+        return "\(live) \(Indicator.live.rawValue) · \(muted) \(Indicator.muted.rawValue)"
     }
     public init() {}
 }
@@ -303,7 +304,7 @@ private final class AudioWriter {
         self.requestID = requestID
         privacy = true
         sessionID = UUID()
-        // The warning can keep only connections that were already confirmed Live.
+        // The warning can keep only connections that were already confirmed unmuted.
         for uid in grants.live where last?.deviceStates[uid] != .live { grants.revoke(uid) }
         keepingPrivacyLive = !grants.live.isEmpty
         if allInputs == nil { allInputs = manualSelection }
@@ -422,7 +423,7 @@ private final class AudioWriter {
         guard !candidates.isEmpty, verified.values.contains(.live) else { return state }
 
         // Verify the new connection first. Recheck its identity, a surviving
-        // Live input and any intervening command before each opening write.
+        // unmuted input and any intervening command before each opening write.
         for candidate in candidates { targets[candidate.uid] = .live }
         var admitted = Set<String>()
         let joined = apply { device in
@@ -496,7 +497,7 @@ private final class AudioWriter {
             result.deviceStates = silencer.deviceStates
             try log.recordReadback(result.deviceStates)
             // A connection token may identify a device for deselection before
-            // it is safe to offer that token to a shortcut or Go Live.
+            // it is safe to offer that token to a shortcut or the Unmute command.
             result.connections = grants.connections.filter {
                 grants.live.contains($0.key) || result.deviceStates[$0.key] == .muted
             }

@@ -73,10 +73,10 @@ struct ControlsSettingsView: View {
     private var explanation: String {
         switch model.machine.mode {
         case .hybrid:
-            return "Hold to talk. Release to mute after the delay. Tap to stay live. Tap again to mute immediately."
+            return "Hold to talk. Release to mute after the delay. Tap to stay unmuted. Tap again to mute immediately."
         case .pushToTalk: return "Hold to speak. Release to mute after the delay."
-        case .pushToMute: return "Starts muted. Press and release once to go live, then hold to mute."
-        case .toggle: return "Press once to go live. Press again to mute."
+        case .pushToMute: return "Starts muted. Press and release once to unmute, then hold to mute."
+        case .toggle: return "Press once to unmute. Press again to mute."
         }
     }
 
@@ -139,9 +139,9 @@ struct ControlsSettingsView: View {
             let delay = Int(TalkMachine.soloPressDelay * 1000)
             switch model.machine.mode {
             case .hybrid: return "\(hint) The mic opens after \(delay) ms or on release for a shorter tap."
-            case .pushToTalk: return "\(hint) Hold for \(delay) ms to go live."
+            case .pushToTalk: return "\(hint) Hold for \(delay) ms to unmute."
             case .pushToMute: return hint
-            case .toggle: return "\(hint) Release Right Option to go live."
+            case .toggle: return "\(hint) Release Right Option to unmute."
             }
         }
         if model.shortcut == .function || Shortcut.functionKeys.contains(model.shortcut) {

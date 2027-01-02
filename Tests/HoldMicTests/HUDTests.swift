@@ -319,14 +319,45 @@ final class HUDTests: XCTestCase {
     }
 
     @MainActor
-    func testLiveMicRetainsTheErrorWarningForAnotherInput() throws {
+    func testUnmutedStatusAndVisibilityLabels() {
+        XCTAssertEqual(Indicator.live.statusImage.accessibilityDescription, "Unmuted")
+        XCTAssertEqual(HUDLabel(state: .live, style: .flat).statusTitle, "Unmuted")
+        XCTAssertEqual(HUDLabel(state: .standby, style: .flat, feedback: .muted).statusTitle, "Muted")
+        XCTAssertEqual(HUDVisibility.whileLive.rawValue, "While unmuted")
+    }
+
+    @MainActor
+    func testUnmutedMicRetainsTheErrorWarningForAnotherInput() throws {
         let hud = HUDLabel(state: .live, style: .flat, icon: MenuBarIcon(style: .badge),
                            feedback: .error, preview: true)
-        XCTAssertEqual(hud.statusTitle, "Live · Error")
+        XCTAssertEqual(hud.statusTitle, "Unmuted · Error")
         let host = NSHostingView(rootView: hud)
-        XCTAssertEqual(host.fittingSize, HUDStyle.flat.size)
+        XCTAssertEqual(host.fittingSize, CGSize(width: 210, height: 48))
         let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: host.rootView).cgImage))
         XCTAssertFalse(redPixels(in: bitmap).isEmpty)
+    }
+
+    @MainActor
+    func testCombinedWarningFitsAtEveryHUDScaleAndLeavesCompactGlassUnchanged() {
+        for style in HUDStyle.allCases {
+            let range = HUDLayout.scaleRange
+            for scale in stride(from: range.lowerBound, through: range.upperBound, by: 0.05) {
+                let hud = HUDLabel(state: .live, style: style, feedback: .error, preview: true, scale: scale)
+                let size = NSHostingView(rootView: hud).fittingSize
+                XCTAssertEqual(size, hud.size)
+                let regular = style.size(at: scale)
+                if style == .compactGlass {
+                    XCTAssertEqual(size, regular)
+                } else {
+                    let text = Text(hud.statusTitle).font(.system(size: 15 * scale, weight: .medium))
+                    let width = NSHostingView(rootView: text).fittingSize.width
+                    // Include the icon, waveform, spacing and capsule padding.
+                    let margins: CGFloat = style == .liquidGlass ? 88 : 81
+                    XCTAssertGreaterThanOrEqual(size.width - margins * scale, width, "\(style) at \(scale)")
+                    XCTAssertEqual(size.height, regular.height)
+                }
+            }
+        }
     }
 
     @MainActor

@@ -42,8 +42,8 @@ public final class SessionCoordinator: ObservableObject {
         return presentation.indicator
     }
     public var enabled: Bool { machine.intent != .disabled }
-    // Privacy can expand an existing Live group. Keep the new inputs muted
-    // through repeated Go Live commands and shortcut presses until a mute.
+    // Privacy can expand an unmuted group. Keep the new inputs muted
+    // through repeated Unmute commands and shortcut presses until a mute.
     public var needsMuteBeforeLive: Bool {
         privacyEnabled && machine.target == .live &&
             (snapshot.requestID < protectionStart || snapshot.needsMuteBeforeLive)

@@ -35,16 +35,16 @@ open dist/HoldMic.app
 
 The first time you open Settings after launch, HoldMic shows **Controls** if you have selected mics and **Microphones** otherwise. Click the microphone status at the top of any tab to open **Microphones**.
 
-1. **Select your microphones.** In the HoldMic menu or **Settings… → Microphones**, select one or more mics. They share a shortcut and mode. Manually selecting another mic while **Live** sends a mute request to the whole group. While enabled, HoldMic mutes a connected mic before asking whether to deselect it and restore its original settings. Cancel keeps it muted and selected. If HoldMic cannot verify mute, it reports an error, keeps your selection and skips the restore prompt. This also applies when returning to your saved group from **Control all microphones** or Privacy Mode. Offline deselection keeps its originals. On reconnect choose **Restore** when ready, even while Disabled.
+1. **Select your microphones.** In the HoldMic menu or **Settings… → Microphones**, select one or more mics. They share a shortcut and mode. Manually selecting another mic while HoldMic shows **Unmuted** sends a mute request to the whole group. While enabled, HoldMic mutes a connected mic before asking whether to deselect it and restore its original settings. Cancel keeps it muted and selected. If HoldMic cannot verify mute, it reports an error, keeps your selection and skips the restore prompt. This also applies when returning to your saved group from **Control all microphones** or Privacy Mode. Offline deselection keeps its originals. On reconnect choose **Restore** when ready, even while Disabled.
 
-   Turn on **Control all microphones** in **Settings… → Microphones** to include every mic that HoldMic can mute. When HoldMic is enabled, turning on this switch directly requests mute for the group. New and returning mics then follow the group. **If the group is live, they can go live automatically** after HoldMic verifies mute. The same shortcut and mode apply, and the individual checkboxes are locked. Turn the switch off to return to your saved choices. HoldMic asks before restoring any additional connected mics because this can unmute them. While HoldMic is enabled, turn off the switch before using **Restore** for a mic awaiting restoration.
+   Turn on **Control all microphones** in **Settings… → Microphones** to include every mic that HoldMic can mute. When HoldMic is enabled, turning on this switch directly requests mute for the group. New and returning mics then follow the group. **If the group is unmuted, HoldMic can unmute new and returning mics automatically** after verifying that each one is muted. The same shortcut and mode apply, and the individual checkboxes are locked. Turn the switch off to return to your saved choices. HoldMic asks before restoring any additional connected mics because this can unmute them. While HoldMic is enabled, turn off the switch before using **Restore** for a mic awaiting restoration.
 2. **Grant Input Monitoring access.** Choose **Enable Input Monitoring…** from the HoldMic menu, or click **Request Access** under **Settings… → Controls → Input Monitoring**. Turn on HoldMic in **System Settings → Privacy & Security → Input Monitoring**. Quit and reopen HoldMic if macOS asks. If access is already on but you see **Limited access** or **Shortcut unavailable** after a rebuild, quit HoldMic, remove its old entry from Input Monitoring, add the current `dist/HoldMic.app`, enable it, and reopen the app. HoldMic does not need to open a microphone recording stream.
 3. **Choose a shortcut.** For **F5**, go to **Settings… → Controls → Global shortcut → F keys → F5**. You can also select **Right Option** or **Fn / Globe**, or click **Record…** to capture a single key or a key combination. Press Esc to cancel recording. If your keyboard uses the function row for system actions, hold Fn to send the F key. HoldMic leaves your macOS function key settings unchanged.
-4. **Choose a mode.** Go to **Settings… → Controls → Mode**. HoldMic requests mute when you enable it or change modes. Use **Go Live** to keep the mics open without holding a key.
-   - **Hybrid** lets you hold the key to talk. When you let go, the mics mute after the **Release delay** shared with Push to Talk. You can also tap once to stay live and tap again to mute immediately.
+4. **Choose a mode.** Go to **Settings… → Controls → Mode**. HoldMic requests mute when you enable it or change modes. Choose **Unmute** from the menu to talk without holding a key.
+   - **Hybrid** lets you hold the key to talk. When you let go, the mics mute after the **Release delay** shared with Push to Talk. You can also tap once to stay unmuted and tap again to mute immediately.
    - **Push to Talk** opens the mics while you hold the key and mutes them after a configurable delay of 0–2 seconds when you release it.
-   - **Push to Mute** starts muted. Press and release once to go live. Then hold to mute and release to go live again.
-   - **Toggle** switches between live and muted once per press.
+   - **Push to Mute** starts muted. Press and release once to unmute. Then hold to mute and release to unmute again.
+   - **Toggle** switches between unmuted and muted once per press.
 5. **Block or restore your mics.** Choose **Block Selected Mics** to keep the mics muted and lock the shortcut. With Privacy Mode off, you can still change the selection or turn **Control all microphones** on or off. Newly selected mics are blocked immediately. Removing a mic follows the same confirmation flow and can unmute it. The group stays locked even when empty. **Unblock** unlocks the shortcut and leaves the selected mics muted.
 
    **Disable and Restore** stops the shortcut. **Quit and Restore** exits HoldMic. Both commands authorize restoring original mute and gain settings for **all connected mics with saved settings**, including those waiting for restore outside the group. **This can unmute them.** Offline mics keep their saved settings and still require a restore decision when they reconnect. Both commands work while Blocked and remember the lock for the next enabled session. Only **Unblock** clears it.
@@ -59,20 +59,20 @@ Turn on **Use dual mute for all selected microphones** to cover the whole group,
 - If a mic supports only one method, HoldMic uses it and shows **Muted** once confirmed.
 - If the mic supports both methods but a write or verification fails, check the **Error** status.
 
-Unblocking leaves the mics muted. When you go live or restore the mic, HoldMic uses the gain it saved before making changes. If it could not read the original gain, it still requests mute using available controls. The menu warns that the original gain cannot be restored. Check the gain manually before your next call. Deselecting a mic also clears its dual mute preference.
+Unblocking leaves the mics muted. When you unmute or restore the mic, HoldMic uses the gain it saved before making changes. If it could not read the original gain, it still requests mute using available controls. The menu warns that the original gain cannot be restored. Check the gain manually before your next call. Deselecting a mic also clears its dual mute preference.
 
 ### Menu bar icon
 
 The icon summarizes the state of the selected, connected mics. If HoldMic cannot verify one mic, open the menu to check each mic's status. The others still receive commands.
 
-In **Settings… → General → Menu bar icon**, choose one of six styles and set **Symbol** to **Microphone** or **Waveform**. The default is **Corner Dot** with **Microphone**. Each style shows **Live** and **Muted** side by side. Use **Preview** to check any state. Changes take effect immediately and persist across launches.
+In **Settings… → General → Menu bar icon**, choose one of six styles and set **Symbol** to **Microphone** or **Waveform**. The default is **Corner Dot** with **Microphone**. Each style shows **Unmuted** and **Muted** side by side. Use **Preview** to check any state. Changes take effect immediately and persist across launches.
 
-The red **Live** indicator stays steady while you hold to talk and during the release delay. When the mic stays open hands-free, the indicator blinks once per second by default. Set **Hands-free Live** to **Steady** to turn off blinking. The macOS **Reduce Motion** setting also keeps the indicator steady. The waves inside the Live mic are decorative. HoldMic never measures audio levels.
+The red **Unmuted** indicator stays steady while you hold to talk and during the release delay. When the mic stays open hands-free, the indicator blinks once per second by default. Set **Hands-free Unmuted** to **Steady** to turn off blinking. The macOS **Reduce Motion** setting also keeps the indicator steady. The waves in the mic icon are decorative. HoldMic never measures audio levels.
 
 | Menu bar icon | Meaning |
 | --- | --- |
 | Hollow mic or short waveform | **Idle**. No mics are selected. |
-| Mic with sound waves or a waveform, with a red accent | **Live**. At least one selected mic is open. If some are muted, the menu shows the counts for both states. |
+| Mic with sound waves or a waveform, with a red accent | **Unmuted**. At least one selected mic is unmuted. If some are muted, the menu shows both counts, such as **1 Unmuted · 2 Muted**. |
 | Slashed mic or waveform | Mute confirmed. The menu shows **Standby** while Push to Talk waits for a key press, or **Muted** otherwise. |
 | Amber padlock | **Blocked**. Mute is confirmed and the shortcut is locked. |
 | Gray pause symbol | **Disabled**. The shortcut is off and restored mics may be open. HoldMic still requests mute for mics waiting for restore, including when they reconnect. |
@@ -91,21 +91,21 @@ Choose **Mute sound** and **Unmute sound** separately. They default to **Basso**
 
 **Show on-screen status** is on by default in **Settings… → HUD & Sound**. Use **Visibility** to choose how long the heads-up display (HUD) stays on screen.
 
-- **Auto** (default) shows **Live** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly.
-- **While live** adds to Auto by keeping the HUD on screen as long as at least one selected mic is live. This includes Toggle and Push to Mute modes and **Go Live** from the menu.
+- **Auto** (default) shows **Unmuted** while you hold to talk and during the release delay, or **Muted** while you hold to mute. Other changes appear briefly.
+- **While unmuted** adds to Auto by keeping the HUD on screen as long as at least one selected mic is unmuted. This includes Toggle and Push to Mute modes and **Unmute** from the menu.
 - **Always** keeps the HUD on screen in every state, including Idle and Disabled.
 
 Changes take effect immediately and persist across launches. Turning off **Show on-screen status** hides the HUD and preserves your visibility choice.
 
 **Blocked** appears only after HoldMic confirms mute. Until then, **Shortcut locked** in Controls only means the shortcut cannot open the mics. If you see **Error** or **No Mic**, open the menu to check each mic. The HUD ignores clicks and never takes focus.
 
-The HUD uses the same icon style, symbol, and Live animation as the menu bar. Colors adapt to the background. If one mic is open and another has an error, both icons stay **Live** and HUDs with text show **Live · Error**.
+The HUD uses the same icon style, symbol, and blink setting as the menu bar. Colors adapt to the background. If one mic is unmuted and another has an error, both icons stay **Unmuted**. HUDs with text widen to show **Unmuted · Error** on one line.
 
 Under **Position**, choose **Menu Bar** for a rounded popover pointing to the HoldMic icon on its display. If the icon is hidden or you turn off **Menu Bar**, HoldMic returns to the last grid position and style you picked.
 
 The six grid positions apply to each display. The default is **Top center**. HoldMic keeps the HUD clear of the menu bar, camera housing, and Dock.
 
-Choose **Flat**, **Frosted Glass**, **Liquid Glass**, or **Compact Glass** under **Style**. Your choice stays the same when you move the HUD between the menu bar and any of the six screen positions. **Compact Glass** gives you a smaller popover at the menu bar or just an icon and three bars on the grid. The animated bars indicate that the mic is live. They do not measure sound levels.
+Choose **Flat**, **Frosted Glass**, **Liquid Glass**, or **Compact Glass** under **Style**. Your choice stays the same when you move the HUD between the menu bar and any of the six screen positions. **Compact Glass** gives you a smaller popover at the menu bar or just an icon and three bars on the grid. The animated bars indicate that the mic is unmuted. They do not measure sound levels.
 
 Drag **Size** to scale both HUDs from 60% to 150% in 5% steps. The reset button restores 100%. The menu bar icon itself stays the same size. Use **Preview** to check the result without changing the mic state.
 
@@ -115,7 +115,7 @@ Drag **Size** to scale both HUDs from 60% to 150% in 5% steps. The reset button 
 
 For Right Option, **Only when pressed alone** is on by default. Push to Talk and Hybrid wait 100 ms before opening the mics during a hold. In Hybrid, a shorter tap opens the mics on release. Toggle opens them on key release. Pressing another key while holding Right Option cancels the action and immediately mutes the mics, even if you're speaking. If you often type while talking, use a dedicated F key or turn this option off. With limited access, HoldMic can miss key combinations. If you press the second key after 100 ms, the mics may open briefly.
 
-Open **Settings… → Controls → Input Monitoring** and hold your shortcut. When HoldMic detects it, you'll see a message such as **F5 held** or **Right Option ⌥ held**. The **Live** status at the top of the window appears only after Core Audio confirms the mics are open. If you see a Secure Input warning, leave the password field and try again.
+Open **Settings… → Controls → Input Monitoring** and hold your shortcut. When HoldMic detects it, you'll see a message such as **F5 held** or **Right Option ⌥ held**. The **Unmuted** status at the top of the window appears only after Core Audio confirms the mics are open. If you see a Secure Input warning, leave the password field and try again.
 
 Without Input Monitoring permission, all modes support two fallback options.
 
@@ -145,7 +145,7 @@ With full access, `Input Monitoring granted` and `Keyboard event tap enabled` bo
 
 ## Testing on real hardware
 
-Make a test call to a second device or use a playback test. Leave your calling app unmuted while testing HoldMic. Where supported, try both **System Default** and the specific mic by name. Check each box after verifying that the listener hears your voice while live, hears nothing while muted, and can hear the last word in full. Run a separate test with the calling app's automatic gain control enabled.
+Make a test call to a second device or use a playback test. Leave your calling app unmuted while testing HoldMic. Where supported, try both **System Default** and the specific mic by name. Check each box after verifying that the listener hears your voice while unmuted, hears nothing while muted, and can hear the last word in full. Run a separate test with the calling app's automatic gain control enabled.
 
 | App | Built-in mic | USB mic | AirPods |
 | --- | --- | --- | --- |
@@ -156,22 +156,22 @@ Make a test call to a second device or use a playback test. Leave your calling a
 - [ ] Record the mute and volume values with `mic-inspect` before opening HoldMic. Check the menu and verify that there is no Dock icon. Confirm that speaker settings and the default output stay unchanged.
 - [ ] Keep AuRou Virtual as the default input and select the physical mic that feeds AuRou. Hold and release the shortcut. Check the audio at the receiving end and verify that the default input stays the same.
 - [ ] Select mics A and B and leave C unselected. Change the input in System Settings. Unplug B once while talking and again while muted. Verify that A still works and C stays untouched. Reconnect B and check its state. Test AirPods as they switch to call mode.
-- [ ] Turn on **Control all microphones**. Connect and reconnect a non-default mic while the group is muted, live and blocked. Check that it follows the group. Repeat with Privacy Mode on. Outside a call, turn on Privacy Mode while live and try **OK** and **Mute All** separately. After **OK**, verify that another mic stays muted until you mute the group and go live again.
+- [ ] Turn on **Control all microphones**. Connect and reconnect a non-default mic while the group is muted, unmuted and blocked. Check that it follows the group. Repeat with Privacy Mode on. Outside a call, turn on Privacy Mode while unmuted and try **OK** and **Mute All** separately. After **OK**, verify that another mic stays muted until you mute the group and unmute it again.
 - [ ] With Privacy Mode off, change the selection while blocked. Try Cancel and confirm separately, remove the last mic, then add it back. Verify that newly selected mics are blocked and that only **Unblock** releases the lock. With Privacy Mode on, verify that you must unblock before turning it off.
 - [ ] In Standby, change mute or volume from another app and watch HoldMic reapply mute. Check that inputs without suitable controls appear dimmed. Deselect each mic and verify that its original values return. Quit and reopen HoldMic to check that it remembers the selection, even when empty.
-- [ ] Test all modes while using another app and while the menu is open. Try Right Option, Fn, and a custom key combination. Deny and then restore Input Monitoring permission. In Hybrid, tap once and confirm the mics stay live, then tap again to mute immediately. In Hybrid and Push to Talk, check that releasing after a hold respects the release delay. Try pressing again during the delay. Hold the key to check auto-repeat.
+- [ ] Test all modes while using another app and while the menu is open. Try Right Option, Fn, and a custom key combination. Deny and then restore Input Monitoring permission. In Hybrid, tap once and confirm the mics stay unmuted, then tap again to mute immediately. In Hybrid and Push to Talk, check that releasing after a hold respects the release delay. Try pressing again during the delay. Hold the key to check auto-repeat.
 - [ ] Block the mics, try all shortcuts, and change modes. Confirm that unblocking leaves the mics muted. Test sleep, locking from the Apple menu and with ⌃⌘Q, switching users, and unplugging the keyboard while holding the shortcut. Check the mic state when you return.
 - [ ] In **HUD & Sound**, try each **Visibility** option. Check that the explanation updates with each selection. Turn **Show on-screen status** off and back on, then relaunch HoldMic. Verify that the selection persists.
-- [ ] Keep a deselection prompt open across the release delay. Check that the remaining mic mutes on time. If one mic fails, check that the other still responds and that **While live** keeps **Live · Error** visible on a HUD with text.
+- [ ] Keep a deselection prompt open across the release delay. Check that the remaining mic mutes on time. If one mic fails, check that the other still responds and that **While unmuted** keeps **Unmuted · Error** visible on a HUD with text.
 - [ ] Compare `mic-inspect` values before and after **Disable and Restore** and **Quit and Restore**. Include a mic with different gain levels across channels. Outside a call, interrupt HoldMic, relaunch it, verify mute before recovery, and check each restored UID after explicit confirmation.
 
 Unit tests use simulated devices for writes. The Core Audio integration test only reads the device list and registers listeners. The checklist above still requires real devices and calling apps.
 
 ## Privacy & Safety
 
-Turn on **Privacy Mode** in **Settings… → General** to keep **Control all microphones** and **Use dual mute for all selected microphones** on and locked. Only the switch from off to on prompts you if microphones are live. Choose **Mute All** to mute the group, or **OK** to keep just the listed microphones live. Both choices leave Privacy Mode on. After **OK**, other mics stay muted, including those you connect or reconnect. Mute the group before going live again to open the whole group.
+Turn on **Privacy Mode** in **Settings… → General** to keep **Control all microphones** and **Use dual mute for all selected microphones** on and locked. Only the switch from off to on prompts you if microphones are unmuted. Choose **Mute All** to mute the group, or **OK** to keep just the listed microphones unmuted. Both choices leave Privacy Mode on. After **OK**, other mics stay muted, including those you connect or reconnect. To include all mics, mute the group, then unmute it.
 
-While Privacy Mode is on, the menu shows a blue shield. **Protected** means crash protection is active and HoldMic has confirmed that all selected microphones are muted. The label changes to **Privacy On** when a mic is live, mute is unconfirmed, a restore is pending, or crash protection is unavailable.
+While Privacy Mode is on, the menu shows a blue shield. **Protected** means crash protection is active and HoldMic has confirmed that all selected microphones are muted. The label changes to **Privacy On** when a mic is unmuted, mute is unconfirmed, a restore is pending, or crash protection is unavailable.
 
 Turn off Privacy Mode to return to your saved switches and individual microphone choices. HoldMic asks once before restoring any additional connected mics, which can unmute them. Unblock before turning off Privacy Mode.
 
@@ -187,11 +187,11 @@ On launch after interruption, Privacy checks mute and reports the result in the 
 
 A known logout, shutdown or restart normally restores connected controlled inputs. This automatic restore excludes mics waiting for your decision. Blocked takes priority and preserves mute and originals. Sleep, session loss, a cancelled shutdown and unknown termination request mute. Hardware can reset before HoldMic runs again.
 
-A new or returning input must be muted and verified before it can open. If the device needs time to confirm mute, HoldMic waits for readback on that same connection. If verification fails, HoldMic reports an error for that mic and does not ask it to open. Other mics keep working. Mics waiting for restore never join Live automatically.
+A new or returning input must be muted and verified before it can open. If the device needs time to confirm mute, HoldMic waits for readback on that same connection. If verification fails, HoldMic reports an error for that mic and does not ask it to open. Other mics keep working. HoldMic never automatically unmutes mics waiting for restore.
 
-- With **Control all microphones** on, including in Privacy Mode, new and returning mics follow the group’s Live, muted or blocked state. Joining Live does not depend on the default input or a timer. If you chose **OK** to keep mics live when turning on Privacy Mode, other inputs stay muted until you mute the group and go live again.
-- With **Control all microphones** off, HoldMic leaves unselected mics alone except those waiting for restoration. A returning selected mic can automatically join a surviving Live session only if it becomes the macOS Default Input within three seconds of reconnecting. HoldMic never changes the default.
+- With **Control all microphones** on, including in Privacy Mode, new and returning mics follow the group’s unmuted, muted or blocked state. Automatic unmuting does not depend on the default input or a timer. If you chose **OK** to keep mics unmuted when turning on Privacy Mode, other inputs stay muted until you mute the group and unmute it again.
+- With **Control all microphones** off, HoldMic leaves unselected mics alone except those waiting for restoration. HoldMic can automatically unmute a returning selected mic only if another mic is still unmuted and the returning mic becomes the macOS Default Input within three seconds of reconnecting. HoldMic never changes the default.
 
-A mixed group shows the Live icon and counts for selected mics. Mute affects the whole group. **Go Live** grants a fresh request to eligible connected devices. Losing the last Live input ends that session.
+A mixed group shows the **Unmuted** icon and counts for selected mics. **Mute** affects the whole group. **Unmute** sends a new request to eligible connected devices. The session ends when the last unmuted input disconnects.
 
 Run `./Scripts/characterize` for the hardware-free checks with the macOS Command Line Tools.

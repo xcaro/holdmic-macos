@@ -30,12 +30,12 @@ struct MenuBarStylePicker: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Picker("Hands-free Live", selection: $motion) {
+                Picker("Hands-free Unmuted", selection: $motion) {
                     ForEach(MenuBarMotion.allCases, id: \.self) { option in
                         Text(option.title).tag(option)
                     }
                 }
-                .help("Choose how the menu bar icon moves when the microphone stays open.")
+                .help("Choose how the menu bar icon moves when the microphone stays unmuted.")
                 .onChange(of: motion) { _, _ in sample = .live }
             }
             .pickerStyle(.menu)

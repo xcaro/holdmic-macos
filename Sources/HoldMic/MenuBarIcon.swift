@@ -32,7 +32,7 @@ struct MenuBarIconView: View {
             if let frame = icon.frame {
                 image(motion: icon.motion, phase: frame.phase)
             } else {
-                // Settings can preview Live even when the microphone is muted.
+                // Settings can preview Unmuted even when the microphone is muted.
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
                     let cycles = tick.date.timeIntervalSinceReferenceDate / MenuBarMotion.blinkPeriod
                     image(motion: icon.motion, phase: cycles.truncatingRemainder(dividingBy: 1))

@@ -13,7 +13,7 @@ The menu bar and HUD share the same artwork. Choose a symbol, style and appearan
 
 Each folder includes `live`, `muted`, `standby`, `blocked`, `error`, `no-mic`, `idle`, and `disabled`. Muted and Standby share the same artwork. Side Dot and Rounded use a 26 × 20 viewBox. The other styles use a 20 × 20 viewBox.
 
-For steady Live, use `live`. For [Blink](../Sources/HoldMicMac/MenuBarMotion.swift), alternate `live` for 580 ms and `live-blink-off` for 420 ms. Rounded and Badge switch from a transparent cutout in a red fill to a red mark on a transparent background. The other styles dim the red accent.
+For a steady **Unmuted** indicator, use `live`. For [Blink](../Sources/HoldMicMac/MenuBarMotion.swift), alternate `live` for 580 ms and `live-blink-off` for 420 ms. Rounded and Badge switch from a transparent cutout in a red fill to a red mark on a transparent background. The other styles dim the red accent.
 
 HoldMic draws the icons at runtime with [StatusImage.swift](../Sources/HoldMicMac/StatusImage.swift). The exports omit the HUD background so you can place them on any surface.
 

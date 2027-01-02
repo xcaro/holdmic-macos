@@ -2,6 +2,8 @@ import Foundation
 
 /// Performs and verifies one input operation at a time on the audio queue.
 final class MicrophoneController {
+    private static let unmuteExpired = "Unmute request expired"
+    private static let unmuteUnconfirmed = "Cannot confirm the microphone is unmuted"
     private let io: ControlIO
     private let log: RecoveryStore
     private var lastWrite: [String: TimeInterval] = [:]
@@ -32,7 +34,7 @@ final class MicrophoneController {
         try log.validate(device)
         let before = Reading(device, io: io)
         if target == .live && (prior?.target != .live || changed) && !mayOpen(device) {
-            throw ControlFailure("Live request expired")
+            throw ControlFailure(Self.unmuteExpired)
         }
         if target == .muted || target == .blocked {
             let force = prior?.target == .live || (changed && log.entries[uid] != nil)
@@ -43,15 +45,15 @@ final class MicrophoneController {
             if prior?.target != .live || changed {
                 try open(device, before, now: now, mayOpen: mayOpen)
             }
-            // Do not fight an external mute while live.
+            // Respect an external mute after unmuting.
             let after = Reading(device, io: io)
             guard !after.plans(channels: device.channels).isEmpty, after.failures.isEmpty else {
-                throw ControlFailure("Cannot confirm live input")
+                throw ControlFailure(Self.unmuteUnconfirmed)
             }
             if after.isSilent(channels: device.channels) {
                 // Gain and mute can generate separate notifications for one write.
                 let recentWrite = lastWrite[uid].map { now - $0 < 0.2 } ?? false
-                throw ControlFailure("Cannot confirm live input", awaitingReadback: recentWrite && before.failures.isEmpty)
+                throw ControlFailure(Self.unmuteUnconfirmed, awaitingReadback: recentWrite && before.failures.isEmpty)
             }
             return .live
         }
@@ -87,7 +89,7 @@ final class MicrophoneController {
         // Capture it before lifting any native mute, never raise zero gain.
         if log.entries[device.uid] == nil {
             guard let plan = before.plans(channels: device.channels).first else {
-                throw ControlFailure("Cannot confirm live input")
+                throw ControlFailure(Self.unmuteUnconfirmed)
             }
             let muted = plan.filter { $0.kind == .mute && before.values[$0] == 1 }
             if muted.isEmpty { return }
@@ -173,7 +175,7 @@ final class MicrophoneController {
             }
             // Reconnect admission may itself query HAL. Verify the journal
             // after that round trip, immediately before the write.
-            guard mayOpen(device) else { throw ControlFailure("Live request expired") }
+            guard mayOpen(device) else { throw ControlFailure(Self.unmuteExpired) }
             try log.verifyFile()
             do {
                 try io.write(value, to: key, on: device)

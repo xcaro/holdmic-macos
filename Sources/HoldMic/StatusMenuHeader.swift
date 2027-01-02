@@ -57,6 +57,7 @@ struct StatusMenuHeader: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.9)
                 .truncationMode(.middle)
             if let shortcut {
                 Text(shortcut)

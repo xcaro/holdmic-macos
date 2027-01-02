@@ -1,6 +1,6 @@
 public enum Indicator: String, CaseIterable {
     case idle = "Idle"
-    case live = "Live"
+    case live = "Unmuted"
     case standby = "Standby"
     case muted = "Muted"
     case blocked = "Blocked"

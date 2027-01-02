@@ -29,7 +29,7 @@ func lifecycleBehavior() {
         try check(f.io.levels["a"]?[mute] == 0)
         try check(try f.engine().pendingUIDs.isEmpty)
     }
-    test("P-03 & P-06 one of two Live inputs reconnects") { f in
+    test("P-03 & P-06 one of two unmuted inputs reconnects") { f in
         f.io.inputs = both
         let m = try f.launch(selected: ["a": "A", "b": "B"])
         m.send(.open)
@@ -39,7 +39,7 @@ func lifecycleBehavior() {
         f.io.writes = []
         f.flush(both)
         try check(m.snapshot.deviceStates == ["a": .live, "b": .muted])
-        try check(m.snapshot.audio == .mixed && m.indicator == .live && m.snapshot.mixedSummary == "1 Live · 1 Muted")
+        try check(m.snapshot.audio == .mixed && m.indicator == .live && m.snapshot.mixedSummary == "1 Unmuted · 1 Muted")
         try check(f.io.writes == [.init("b", mute, 1)])
         m.send(.open)
         f.flush()

@@ -32,7 +32,7 @@ final class IndicatorTests: XCTestCase {
 
         machine.handle(.up, now: 2, delay: 0.15)
         refresh(2, .live, .live, persistent: true)
-        // A group with at least one live mic still shows Live.
+        // A group with at least one unmuted mic still shows Unmuted.
         snapshot.audio = .mixed
         refresh(2.1, .live, .live, persistent: true)
         machine.handle(.timer, now: 2.16)

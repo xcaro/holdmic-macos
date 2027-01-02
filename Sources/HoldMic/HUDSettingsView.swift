@@ -128,7 +128,7 @@ struct HUDSettingsView: View {
     private var visibilityExplanation: String {
         switch model.hudVisibility {
         case .auto: return "Shows changes briefly. Stays on while you hold to talk or mute."
-        case .whileLive: return "Stays visible while a mic is live. Other changes appear briefly."
+        case .whileLive: return "Stays visible while a mic is unmuted. Other changes appear briefly."
         case .always: return "Stays visible even when HoldMic is idle or disabled."
         }
     }

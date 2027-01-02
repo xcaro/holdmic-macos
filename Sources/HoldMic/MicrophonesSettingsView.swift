@@ -27,10 +27,11 @@ struct MicrophonesSettingsView: View {
                 }
 
                 Text(model.needsMuteBeforeLive
-                     ? "New mics stay muted. Mute the group and go live again to open all mics."
-                     : "When enabled, new mics follow the group. If the group is live, HoldMic verifies mute before opening each new mic.")
+                     ? "New mics stay muted. To include them, mute the group, then unmute it."
+                     : "When enabled, new mics follow the group. If the group is unmuted, HoldMic confirms each new mic is muted before unmuting it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 2)
             }
 

@@ -29,7 +29,7 @@ final class MicrophoneHUD: NSObject {
 
     func update(_ feedback: MicrophoneFeedback?, indicator: Indicator, style: HUDStyle,
                 layout: HUDLayout, icon: MenuBarIcon) {
-        // The menu can report Live even if another mic failed. Use its indicator
+        // The menu can report Unmuted even if another mic failed. Use its indicator
         // for the glyph and keep the confirmed feedback for timing and warnings.
         let changed = self.icon != icon || self.indicator != indicator || self.style != style || self.layout != layout
         self.icon = icon
@@ -80,7 +80,7 @@ final class MicrophoneHUD: NSObject {
 
     private enum Content: View, Equatable {
         case menuBar(Indicator, pointerX: CGFloat, MenuBarIcon, HUDStyle, scale: CGFloat)
-        case grid(Indicator, HUDStyle, MenuBarIcon, feedback: Indicator, scale: CGFloat)
+        case grid(HUDLabel)
 
         // AppKit pushes the entire window below the menu bar, including transparent pixels.
         // Keep the top inset within the pointer gap and leave more room for the shadow below.
@@ -102,8 +102,8 @@ final class MicrophoneHUD: NSObject {
                 switch self {
                 case let .menuBar(state, pointerX, icon, style, scale):
                     MenuBarHUD(state: state, pointerX: pointerX, icon: icon, style: style, scale: scale)
-                case let .grid(state, style, icon, feedback, scale):
-                    HUDLabel(state: state, style: style, icon: icon, feedback: feedback, scale: scale)
+                case let .grid(label):
+                    label
                 }
             }
             .padding(insets)
@@ -122,11 +122,12 @@ final class MicrophoneHUD: NSObject {
                                                    style, scale: layout.scale))]
             }
         }
-        let size = style.size(at: layout.scale)
+        let label = HUDLabel(state: indicator, style: style, icon: icon, feedback: feedback, scale: layout.scale)
+        let size = label.size
         return NSScreen.screens.map { screen in
             let origin = layout.origin(for: size, screen: screen.frame,
                                        visible: screen.visibleFrame, safeTop: screen.safeAreaInsets.top)
-            return (CGRect(origin: origin, size: size), .grid(indicator, style, icon, feedback: feedback, scale: layout.scale))
+            return (CGRect(origin: origin, size: size), .grid(label))
         }
     }
 

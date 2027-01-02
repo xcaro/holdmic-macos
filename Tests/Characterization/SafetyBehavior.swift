@@ -298,7 +298,7 @@ func safetyBehavior() {
         f.flush()
         try check(m.snapshot.audio == .live)
     }
-    test("A6 Go Live skips unconfirmed B without holding back A") { f in
+    test("A6 Unmute skips unconfirmed B without holding back A") { f in
         f.io.inputs = both
         let m = try f.launch(selected: ["a": "A", "b": "B"])
         f.flush(one)
@@ -535,7 +535,7 @@ func safetyBehavior() {
         try check(first != nil)
         try withExtendedLifetime(first) { try check(SessionLock(folder: f.folder) == nil) }
     }
-    test("S14 Control all verifies a mic first seen during Go Live and again on reconnect") { f in
+    test("S14 Control all verifies a mic first seen during Unmute and again on reconnect") { f in
         let m = try f.launch()
         m.controlAllInputs = true
         f.flush()

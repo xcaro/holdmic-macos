@@ -25,14 +25,23 @@ func microphoneBehavior() {
         f.flush()
         try check(m.snapshot.waiting.isEmpty && !f.io.writes.contains { $0.uid == "c" })
     }
-    test("M01 native, Live, external mute") { f in
+    test("M01 native mute, unmute, external mute") { f in
         let s = try f.engine()
         try check(s.reconcile(one, selectedUIDs: ["a"], target: .muted) == .muted)
         try check(f.io.writes == [.init("a", mute, 1)])
         try check(s.reconcile(one, selectedUIDs: ["a"], target: .live) == .live)
         f.io.levels["a"]?[mute] = 1
-        guard case .error = s.reconcile(one, selectedUIDs: ["a"], target: .live) else { throw Failure("Live") }
+        let result = s.reconcile(one, selectedUIDs: ["a"], target: .live)
+        try check(result == .error(["\(one.devices[0].name) — Cannot confirm the microphone is unmuted"]))
         try check(f.io.writes == [.init("a", mute, 1), .init("a", mute, 0)])
+    }
+    test("An expired unmute request identifies the mic and leaves it muted") { f in
+        let s = try f.engine()
+        f.io.levels["a"]?[mute] = 1
+        let result = s.reconcile(one, targets: ["a": .live], restoring: [], disabled: false,
+                                 dualMuteUIDs: [], now: 0, mayOpen: { _ in false })
+        try check(result == .error(["\(a.name) — Unmute request expired"]))
+        try check(f.io.writes.isEmpty && f.io.levels["a"]?[mute] == 1)
     }
     test("M02 rejected mute falls back to gain") { f in
         f.io.rejected = [mute]

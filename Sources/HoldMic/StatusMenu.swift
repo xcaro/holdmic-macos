@@ -25,7 +25,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private lazy var enableItem = command("Enable HoldMic", #selector(enable), "play.circle")
     private lazy var unblockItem = command("Unblock", #selector(unblock), "lock.open")
     private lazy var muteItem = command("Mute", #selector(mute), "mic.slash")
-    private lazy var liveItem = command("Go Live", #selector(openMic), "mic")
+    private lazy var liveItem = command("Unmute", #selector(openMic), "mic")
     private lazy var blockItem = command("Block Selected Mics", #selector(block), "lock")
     private lazy var disableItem = command("Disable and Restore", #selector(disable), "pause.circle")
     private let actionSeparator = NSMenuItem.separator()

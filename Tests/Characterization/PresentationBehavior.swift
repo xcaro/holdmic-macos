@@ -3,7 +3,7 @@ import HoldMicCore
 
 @MainActor
 func presentationBehavior() {
-    test("A10 While live keeps Live and Error visible together") { f in
+    test("A10 While unmuted keeps Unmuted and Error visible together") { f in
         f.io.inputs = both
         f.io.levels["b"] = [:]
         let m = try f.launch(selected: ["a": "A", "b": "B"])
@@ -11,6 +11,7 @@ func presentationBehavior() {
         m.send(.open)
         f.flush()
         try check(m.indicator == .live && m.hudFeedback?.state == .error)
+        try check(m.hudVisibility.rawValue == "While unmuted" && m.indicator.rawValue == "Unmuted")
         try check(m.hudFeedback?.persistent == true && m.presentation.feedback?.persistent == false)
         m.showHUD = false
         try check(m.hudFeedback == nil)
@@ -84,7 +85,7 @@ func presentationBehavior() {
         try check(m.hudFeedback == nil)
     }
     for saved in [false, true] {
-        test("U03 Always preserves the previous Live preference for older versions (\(saved))") { f in
+        test("U03 Always preserves the previous visibility preference for older versions (\(saved))") { f in
             f.defaults.set(saved, forKey: "alwaysShowHUDWhileLive")
             let m = try f.launch()
             let original: HUDVisibility = saved ? .whileLive : .auto
